@@ -255,7 +255,7 @@ export function Play() {
   return (
     <div className={`game ${leftOpen ? '' : 'left-closed'} ${rightOpen ? '' : 'right-closed'} m-${mPanel}`}>
       <header className="topbar">
-        <a className="brand" href="#/" aria-label="Oathbound home"><Seal size={26} /><span className="hide-sm">Oathbound</span></a>
+        <a className="brand" href="#/" aria-label="Dominion home"><Seal size={26} /><span className="hide-sm">Dominion</span></a>
         <div className="sep hide-sm" />
         <a className="who" href={`#/nation/${n.id}`} title={my.protected ? `Protected from other players until day ${n.protectedUntil}` : undefined}>
           <Flag flag={n.flag} width={30} />

@@ -114,7 +114,7 @@ export const CHAPTERS: Chapter[] = [
   {
     id: 'start', title: 'Your first day', summary: 'The whole game in five steps.',
     body: ({ inGame, onTour }) => (<>
-      <p>Oathbound is played one day at a time. Everyone writes orders for their units in secret, and once a day, at the same moment, every order in the world happens together. Nothing is random: whoever brings more strength wins.</p>
+      <p>Dominion is played one day at a time. Everyone writes orders for their units in secret, and once a day, at the same moment, every order in the world happens together. Nothing is random: whoever brings more strength wins.</p>
       <ol className="steps">
         <li><b>Find your nation.</b> Your units have a gold ring and your borders glow. The house button on the right of the map flies you home.</li>
         <li><b>Give each unit an order.</b> Click a unit, then choose Hold, Move, Support or Convoy in the bar at the bottom of the map.</li>
@@ -272,7 +272,7 @@ export function ManualPage() {
     <div className="page manual">
       <header className="manual-head">
         <h1>Game Manual</h1>
-        <p className="lede">Everything you need to play Oathbound, from your first order to your first war. The same manual is inside the game: press <span className="kbd">?</span> or the book button at the top.</p>
+        <p className="lede">Everything you need to play Dominion, from your first order to your first war. The same manual is inside the game: press <span className="kbd">?</span> or the book button at the top.</p>
       </header>
       <div className="manual-grid">
         <nav className="toc" aria-label="Chapters">

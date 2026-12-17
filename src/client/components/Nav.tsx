@@ -13,7 +13,7 @@ export function TopNav() {
   }, []);
   return (
     <header className={`topnav ${scrolled ? 'scrolled' : ''}`}>
-      <a className="brand" href="#/"><Seal size={30} /> Oathbound</a>
+      <a className="brand" href="#/"><Seal size={30} /> Dominion</a>
       <nav>
         <a className="navlink" href="#/chronicle">Chronicle</a>
         <a className="navlink" href="#/manual">Game Manual</a>
