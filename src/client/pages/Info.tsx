@@ -78,7 +78,7 @@ export function NationPage({ id }: { id: number }) {
             {hist.length > 1 ? (
               <svg className="spark" viewBox="0 0 300 80" preserveAspectRatio="none">
                 <polyline points={pts} fill="none" stroke={n.color} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-                <line x1="0" y1="76" x2="300" y2="76" stroke="#2b2420" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                <line x1="0" y1="76" x2="300" y2="76" stroke="#16202b" strokeWidth="1" vectorEffect="non-scaling-stroke" />
               </svg>
             ) : <p className="muted">Not enough days yet.</p>}
             <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>Peak: {max} holdings</p>

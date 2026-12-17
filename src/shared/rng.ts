@@ -20,12 +20,17 @@ export function shuffle<T>(r: Rng, a: T[]): T[] {
 }
 
 // 3D value-gradient noise (Perlin-style), seeded.
-export function makeNoise3(seed: number) {
+/** The permutation table behind makeNoise3(seed); the globe shader uploads it to rebuild the same noise on the GPU. */
+export function noisePerm(seed: number) {
   const r = mulberry32(seed);
   const perm = new Uint8Array(512);
   const p = Array.from({ length: 256 }, (_, i) => i);
   shuffle(r, p);
   for (let i = 0; i < 512; i++) perm[i] = p[i & 255];
+  return perm;
+}
+export function makeNoise3(seed: number) {
+  const perm = noisePerm(seed);
   const g = [
     [1, 1, 0], [-1, 1, 0], [1, -1, 0], [-1, -1, 0], [1, 0, 1], [-1, 0, 1], [1, 0, -1], [-1, 0, -1],
     [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1], [1, 1, 0], [0, -1, 1], [-1, 1, 0], [0, -1, -1],

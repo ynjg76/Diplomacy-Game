@@ -3,15 +3,15 @@
 // tinted, outlined and highlighted on the GPU without any region geometry.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import type { GameMap } from '../../shared/mapgen.ts';
+import { makeLocator, type GameMap } from '../../shared/mapgen.ts';
 import type { Unit } from '../../shared/engine.ts';
-import { latLonToVec } from '../../shared/rng.ts';
+import { latLonToVec, noisePerm } from '../../shared/rng.ts';
 import { paintBase } from './paint.ts';
 
 export interface Arrow { kind: 'move' | 'support' | 'convoy' | 'hold'; from: number; to: number; via?: number; color: string; failed?: boolean; faint?: boolean }
 export interface NationColor { id: number; color: string }
 
-const baseCache = new Map<string, Uint8Array>();
+const baseCache = new Map<string, { rgba: Uint8Array; dist: Float32Array }>();
 const S = 64; // state texture side: 4096 regions max
 
 const vert = /* glsl */ `
@@ -23,57 +23,146 @@ const vert = /* glsl */ `
     vNormalW = normalize(mat3(modelMatrix) * normal);
     gl_Position = projectionMatrix * viewMatrix * wp;
   }`;
+// The fragment shader rebuilds the exact region under every pixel instead of trusting the
+// 2048x1024 id raster: it warps the point with the same Perlin noise as shared/mapgen.ts and
+// picks the nearest Voronoi seed among the raster's 3x3 neighbourhood. Borders become
+// distance fields, so they stay crisp and one pixel wide at any zoom.
 const frag = /* glsl */ `
-  precision highp float;
+  precision highp float; precision highp int;
   out highp vec4 fragColor;
   uniform sampler2D uId; uniform sampler2D uBase; uniform sampler2D uState; uniform sampler2D uHi; uniform sampler2D uInfo;
-  uniform vec2 uTexel; uniform vec3 uSun; uniform float uFlat; uniform float uTime; uniform float uDetail; uniform float uAnyHi;
+  uniform highp sampler2D uSeeds; uniform sampler2D uPerm; uniform sampler2D uDist;
+  uniform vec2 uSize; uniform vec3 uSun; uniform float uFlat; uniform float uTime; uniform float uDetail; uniform float uAnyHi;
   varying vec2 vUv; varying vec3 vNormalW; varying vec3 vPosW;
-  int rid(vec2 uv) { vec4 c = texture(uId, uv); return int(c.r * 255.0 + 0.5) + int(c.g * 255.0 + 0.5) * 256; }
+
+  const vec3 G[16] = vec3[16](vec3(1,1,0), vec3(-1,1,0), vec3(1,-1,0), vec3(-1,-1,0), vec3(1,0,1), vec3(-1,0,1), vec3(1,0,-1), vec3(-1,0,-1),
+    vec3(0,1,1), vec3(0,-1,1), vec3(0,1,-1), vec3(0,-1,-1), vec3(1,1,0), vec3(0,-1,1), vec3(-1,1,0), vec3(0,-1,-1));
+  int P(int t, int i) { return int(texelFetch(uPerm, ivec2(i, t), 0).r * 255.0 + 0.5); }
+  float gr(int h, vec3 p) { return dot(G[h & 15], p); }
+  float noise3(int t, vec3 p) {
+    vec3 F = floor(p); vec3 f = p - F;
+    ivec3 I = ivec3(F) & 255;
+    vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    int A = P(t, I.x) + I.y, AA = P(t, A) + I.z, AB = P(t, A + 1) + I.z;
+    int B = P(t, I.x + 1) + I.y, BA = P(t, B) + I.z, BB = P(t, B + 1) + I.z;
+    return mix(
+      mix(mix(gr(P(t, AA), f), gr(P(t, BA), f - vec3(1, 0, 0)), u.x), mix(gr(P(t, AB), f - vec3(0, 1, 0)), gr(P(t, BB), f - vec3(1, 1, 0)), u.x), u.y),
+      mix(mix(gr(P(t, AA + 1), f - vec3(0, 0, 1)), gr(P(t, BA + 1), f - vec3(1, 0, 1)), u.x), mix(gr(P(t, AB + 1), f - vec3(0, 1, 1)), gr(P(t, BB + 1), f - vec3(1, 1, 1)), u.x), u.y),
+      u.z);
+  }
+  vec3 warp(vec3 v) {
+    const float W1 = 0.055, F1 = 3.2, W2 = 0.018, F2 = 11.0;
+    vec3 w = v + vec3(
+      W1 * noise3(0, v * F1) + W2 * noise3(0, v * F2 + vec3(7, 0, 0)),
+      W1 * noise3(1, v * F1) + W2 * noise3(1, v * F2 + vec3(0, 7, 0)),
+      W1 * noise3(2, v * F1) + W2 * noise3(2, v * F2 + vec3(0, 0, 7)));
+    return normalize(w);
+  }
+  int rawId(ivec2 t) { vec4 c = texelFetch(uId, t, 0); return int(c.r * 255.0 + 0.5) + int(c.g * 255.0 + 0.5) * 256; }
+  vec3 seedOf(int id) { return texelFetch(uSeeds, ivec2(id - (id / ${S}) * ${S}, id / ${S}), 0).xyz; }
   vec4 fetch(sampler2D t, int id) { return texelFetch(t, ivec2(id - (id / ${S}) * ${S}, id / ${S}), 0); }
+  float kindOf(vec4 info) { return info.r < 0.1 ? 0.0 : info.r < 0.6 ? 1.0 : 2.0; } // sea, land, ice
+  float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+
   void main() {
     vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
-    int id = rid(uv);
-    vec3 base = texture(uBase, uv).rgb;
-    vec4 st = fetch(uState, id);
-    vec4 hi = fetch(uHi, id);
-    vec4 info = fetch(uInfo, id);
+    float lat = (0.5 - uv.y) * 3.14159265, lon = uv.x * 6.2831853 - 3.14159265;
+    vec3 v = vec3(cos(lat) * cos(lon), sin(lat), -cos(lat) * sin(lon));
+    vec3 p = warp(v);
+    ivec2 isz = ivec2(uSize);
+    ivec2 tc = ivec2(floor(uv * uSize));
+    // nearest and second-nearest seed among the neighbourhood's candidates
+    int id = -1, id2 = -1; float d1 = 1e9, d2 = 1e9; vec3 s1 = vec3(0), s2 = vec3(0);
+    for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) {
+      ivec2 t = ivec2((tc.x + dx + isz.x) % isz.x, clamp(tc.y + dy, 0, isz.y - 1));
+      int c = rawId(t);
+      if (c == id || c == id2) continue;
+      vec3 s = seedOf(c); vec3 dd = p - s; float d = dot(dd, dd);
+      if (d < d1) { id2 = id; d2 = d1; s2 = s1; id = c; d1 = d; s1 = s; }
+      else if (d < d2) { id2 = c; d2 = d; s2 = s; }
+    }
+    // distance (in warped sphere units) to the bisector between the two regions
+    float e = id2 < 0 ? 1.0 : (d2 - d1) / (2.0 * length(s1 - s2));
+    // pixel size in the same units, from the (continuous) warped position: fwidth(e) itself
+    // jumps where the candidate pair changes and would paint specks along texel edges
+    float fw = max(max(length(dFdx(p)), length(dFdy(p))), 1e-7);
+
+    vec4 st = fetch(uState, id), hi = fetch(uHi, id), info = fetch(uInfo, id);
+    float k1 = kindOf(info);
+    // base paint: mipmapped when zoomed out; when magnified, bilinear over texels of the
+    // same kind only, so sea colour never bleeds over a coast (and vice versa)
+    vec3 base;
+    float texelsPerPx = max(fwidth(uv.x) * uSize.x, fwidth(uv.y) * uSize.y);
+    if (texelsPerPx > 0.9) base = texture(uBase, uv).rgb;
+    else {
+      vec2 f = uv * uSize - 0.5; ivec2 i0 = ivec2(floor(f)); vec2 fr = fract(f);
+      vec3 acc = vec3(0); float wsum = 0.0;
+      for (int k = 0; k < 4; k++) {
+        ivec2 o = ivec2(k & 1, k >> 1);
+        ivec2 t = ivec2((i0.x + o.x + isz.x) % isz.x, clamp(i0.y + o.y, 0, isz.y - 1));
+        float w = (o.x == 1 ? fr.x : 1.0 - fr.x) * (o.y == 1 ? fr.y : 1.0 - fr.y);
+        w *= kindOf(fetch(uInfo, rawId(t))) == k1 ? 1.0 : 0.0005;
+        acc += texelFetch(uBase, t, 0).rgb * w; wsum += w;
+      }
+      base = acc / wsum;
+      // fine paper grain so close-ups never look smeared
+      float g = vnoise(uv * uSize * 6.0) * 0.6 + vnoise(uv * uSize * 17.0) * 0.4;
+      base *= 0.965 + 0.07 * g;
+    }
     vec3 col = base;
-    // watercolour wash of the owner's pigment
-    if (st.a > 0.0) col = mix(col, col * st.rgb * 1.55, 0.62 * st.a);
-    // borders
-    float lat = abs(uv.y - 0.5) * 3.14159;
-    vec2 tx = vec2(uTexel.x / max(0.12, cos(lat)), uTexel.y);
-    float edge = 0.0; float nation = 0.0; vec3 nationCol = vec3(0.0);
-    for (int k = 0; k < 4; k++) {
-      vec2 o = k == 0 ? vec2(tx.x, 0.0) : k == 1 ? vec2(-tx.x, 0.0) : k == 2 ? vec2(0.0, tx.y) : vec2(0.0, -tx.y);
-      int j = rid(uv + o);
-      if (j != id) {
-        vec4 ij = fetch(uInfo, j);
-        float bothLand = step(0.5, info.r) * step(0.5, ij.r) * step(info.r, 0.6) * step(ij.r, 0.6);
-        float bothSea = step(info.r, 0.1) * step(ij.r, 0.1);
-        edge = max(edge, bothLand > 0.5 ? (0.22 + 0.2 * uDetail) : bothSea > 0.5 ? 0.12 * uDetail : 0.0);
-        vec4 sj = fetch(uState, j);
-        if ((st.a > 0.0 || sj.a > 0.0) && distance(st.rgb * st.a, sj.rgb * sj.a) > 0.01 && info.r > 0.4 && ij.r > 0.4) {
-          nation = 1.0; nationCol = st.a > 0.0 ? st.rgb : sj.rgb;
-        }
+    if (k1 == 0.0) {
+      // shallow-water wash and contour lines echoing the coast, anti-aliased at any zoom
+      float stretch = 1.0 / max(0.15, cos(lat));
+      float dd = texture(uDist, uv).r / sqrt(stretch);
+      float fd = max(fwidth(dd), 1e-4);
+      col = mix(col, vec3(0.74, 0.84, 0.88), 0.32 * (1.0 - smoothstep(0.0, 2.6, dd)));
+      for (int k = 0; k < 3; k++) {
+        float c = k == 0 ? 3.2 : k == 1 ? 7.5 : 13.0;
+        float a = 1.0 - smoothstep(0.42 - fd, 0.42 + fd, abs(dd - c));
+        col *= 1.0 - 0.12 * a * clamp(0.9 / fd, 0.0, 1.0);
       }
     }
-    col = mix(col, vec3(0.17, 0.14, 0.12), edge);
-    if (nation > 0.5) col = mix(col, nationCol * 0.55, 0.85);
-    // highlights: legal targets pulse in brass, selection glows
+    if (st.a > 0.0) col = mix(col, col * st.rgb * 1.55, 0.62 * st.a);
+
+    // borders as anti-aliased lines of constant on-screen width
+    float epx = e / fw; // distance to the border in screen pixels
+    if (id2 >= 0) {
+      vec4 info2 = fetch(uInfo, id2); vec4 st2 = fetch(uState, id2);
+      float k2 = kindOf(info2);
+      bool coast = (k1 == 0.0) != (k2 == 0.0);
+      bool owned = st.a > 0.0 || st2.a > 0.0;
+      bool nationEdge = k1 > 0.5 && k2 > 0.5 && owned && distance(st.rgb * st.a, st2.rgb * st2.a) > 0.01;
+      vec3 ink = vec3(0.13, 0.16, 0.2);
+      if (nationEdge) {
+        vec3 nc = (st.a > 0.0 ? st.rgb : st2.rgb) * 0.5;
+        float c = 1.0 - smoothstep(1.1, 2.1, epx);
+        col = mix(col, nc, 0.9 * c);
+      } else if (coast) {
+        float c = 1.0 - smoothstep(0.35, 1.25, epx);
+        col = mix(col, ink, 0.7 * c);
+      } else if (k1 > 0.5 && k2 > 0.5) {
+        float c = 1.0 - smoothstep(0.0, 0.9, epx);
+        col = mix(col, ink, (0.16 + 0.14 * uDetail) * c);
+      } else if (k1 == 0.0 && k2 == 0.0) {
+        float c = 1.0 - smoothstep(0.0, 0.9, epx);
+        col = mix(col, vec3(0.2, 0.3, 0.38), (0.05 + 0.1 * uDetail) * c);
+      }
+    }
+    // highlights: legal targets pulse, selection glows
     float pulse = 0.5 + 0.5 * sin(uTime * 4.0);
-    if (uAnyHi > 0.5 && hi.r < 0.5 && hi.g < 0.5) col *= 0.82;
-    if (hi.r > 0.5) col = mix(col, vec3(0.86, 0.66, 0.26), 0.28 + 0.18 * pulse);
-    if (hi.g > 0.5) col = mix(col, vec3(1.0, 0.93, 0.75), 0.35);
-    if (hi.b > 0.5) col = mix(col, vec3(1.0, 0.97, 0.9), 0.16);
-    if (hi.a > 0.5 && hi.a < 0.9) col = mix(col, vec3(0.48, 0.18, 0.16), 0.35);
+    if (uAnyHi > 0.5 && hi.r < 0.5 && hi.g < 0.5) col *= 0.8;
+    if (hi.r > 0.5) col = mix(col, vec3(0.98, 0.84, 0.45), 0.3 + 0.18 * pulse);
+    if (hi.g > 0.5) col = mix(col, vec3(1.0, 0.97, 0.88), 0.4);
+    if (hi.b > 0.5) col = mix(col, vec3(1.0), 0.16);
+    if (hi.a > 0.5 && hi.a < 0.9) col = mix(col, vec3(0.55, 0.18, 0.17), 0.35);
     // light: soft terminator, never fully dark
     if (uFlat < 0.5) {
       float d = dot(normalize(vNormalW), normalize(uSun));
-      float l = smoothstep(-0.25, 0.45, d);
-      col *= mix(0.5, 1.06, l);
-      col += vec3(0.05, 0.035, 0.0) * smoothstep(0.2, 1.0, d);
+      float l = smoothstep(-0.3, 0.45, d);
+      col *= mix(0.62, 1.06, l);
+      col += vec3(0.04, 0.03, 0.0) * smoothstep(0.2, 1.0, d);
     }
     fragColor = vec4(col, 1.0);
   }`;
@@ -118,6 +207,7 @@ export class GlobeView {
   private labelDirty = true;
   private lastCam = new THREE.Vector3();
   showLabels = true;
+  private locate: (x: number, y: number, z: number) => number;
 
   onHover: (region: number | null, x: number, y: number) => void = () => {};
   onClick: (region: number, e: PointerEvent) => void = () => {};
@@ -144,21 +234,36 @@ export class GlobeView {
     for (let i = 0; i < W * H; i++) { idData[i * 4] = raster[i] & 255; idData[i * 4 + 1] = raster[i] >> 8; idData[i * 4 + 3] = 255; }
     const idTex = new THREE.DataTexture(idData, W, H, THREE.RGBAFormat);
     idTex.magFilter = idTex.minFilter = THREE.NearestFilter; idTex.wrapS = THREE.RepeatWrapping; idTex.needsUpdate = true;
-    let baseData = baseCache.get(map.version);
-    if (!baseData) { baseData = paintBase(map, raster, W, H); baseCache.set(map.version, baseData); }
-    const baseTex = new THREE.DataTexture(baseData, W, H, THREE.RGBAFormat);
+    let painted = baseCache.get(map.version);
+    if (!painted) { painted = paintBase(map, raster, W, H); baseCache.set(map.version, painted); }
+    const baseTex = new THREE.DataTexture(painted.rgba, W, H, THREE.RGBAFormat);
+    // distance from land, in raster pixels, as a filterable half-float texture for smooth sea contours
+    const half = new Uint16Array(W * H);
+    for (let i = 0; i < W * H; i++) half[i] = THREE.DataUtils.toHalfFloat(Math.min(painted.dist[i], 200));
+    const distTex = new THREE.DataTexture(half, W, H, THREE.RedFormat, THREE.HalfFloatType);
+    distTex.magFilter = distTex.minFilter = THREE.LinearFilter; distTex.wrapS = THREE.RepeatWrapping; distTex.needsUpdate = true;
     baseTex.magFilter = THREE.LinearFilter; baseTex.minFilter = THREE.LinearMipmapLinearFilter; baseTex.generateMipmaps = true;
     baseTex.wrapS = THREE.RepeatWrapping; baseTex.anisotropy = 8; baseTex.needsUpdate = true;
     const info = new Uint8Array(S * S * 4);
     map.regions.forEach((r, i) => { info[i * 4] = r.type === 'land' ? 128 : r.type === 'ice' ? 255 : 0; info[i * 4 + 1] = r.holding ? 255 : 0; });
     const mk = (d: Uint8Array) => { const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.magFilter = t.minFilter = THREE.NearestFilter; t.needsUpdate = true; return t; };
     this.stateTex = mk(this.stateData); this.hiTex = mk(this.hiData);
+    // Voronoi seeds and the warp-noise permutations, so the shader can rebuild exact borders
+    const seedData = new Float32Array(S * S * 4);
+    for (let i = 0; i < map.seeds.length / 3; i++) { seedData[i * 4] = map.seeds[i * 3]; seedData[i * 4 + 1] = map.seeds[i * 3 + 1]; seedData[i * 4 + 2] = map.seeds[i * 3 + 2]; }
+    const seedTex = new THREE.DataTexture(seedData, S, S, THREE.RGBAFormat, THREE.FloatType);
+    seedTex.magFilter = seedTex.minFilter = THREE.NearestFilter; seedTex.needsUpdate = true;
+    const permData = new Uint8Array(512 * 3);
+    [11, 12, 13].forEach((k, row) => permData.set(noisePerm(map.seed + k), row * 512));
+    const permTex = new THREE.DataTexture(permData, 512, 3, THREE.RedFormat);
+    permTex.magFilter = permTex.minFilter = THREE.NearestFilter; permTex.needsUpdate = true;
+    this.locate = makeLocator(map.seeds, map.seed);
     this.mat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       vertexShader: vert, fragmentShader: frag,
       uniforms: {
         uId: { value: idTex }, uBase: { value: baseTex }, uState: { value: this.stateTex }, uHi: { value: this.hiTex }, uInfo: { value: mk(info) },
-        uTexel: { value: new THREE.Vector2(1 / W, 1 / H) }, uSun: { value: new THREE.Vector3(1, 0.3, 0.6) }, uFlat: { value: 0 }, uTime: { value: 0 },
+        uSize: { value: new THREE.Vector2(W, H) }, uDist: { value: distTex }, uSeeds: { value: seedTex }, uPerm: { value: permTex }, uSun: { value: new THREE.Vector3(1, 0.3, 0.6) }, uFlat: { value: 0 }, uTime: { value: 0 },
         uDetail: { value: 1 }, uAnyHi: { value: 0 },
       },
     });
@@ -166,7 +271,7 @@ export class GlobeView {
     this.plane = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), this.mat);
     this.plane.visible = false;
     this.atmo = new THREE.Mesh(new THREE.SphereGeometry(1.06, 64, 32), new THREE.ShaderMaterial({
-      vertexShader: atmoVert, fragmentShader: atmoFrag, uniforms: { uColor: { value: new THREE.Color('#e8d6a8') } },
+      vertexShader: atmoVert, fragmentShader: atmoFrag, uniforms: { uColor: { value: new THREE.Color('#a9c9e2') } },
       transparent: true, side: THREE.BackSide, depthWrite: false,
     }));
     this.scene.add(this.globe, this.plane, this.atmo, this.unitGroup, this.arrowGroup, this.markerGroup);
@@ -317,7 +422,7 @@ export class GlobeView {
     this.markerGroup.clear();
     for (const r of this.map.regions) {
       if (!r.holding) continue;
-      const m = new THREE.Mesh(this.geo.ring, this.matFor('#2b2420', 'flat'));
+      const m = new THREE.Mesh(this.geo.ring, this.matFor('#16202b', 'flat'));
       const p = this.pos(r.id, 0.0015);
       m.position.copy(p);
       m.lookAt(p.clone().add(this.normal(p)));
@@ -330,12 +435,13 @@ export class GlobeView {
     const hit = this.spriteCache.get(k);
     if (hit) return hit;
     const c = document.createElement('canvas');
-    c.width = c.height = 96;
+    c.width = c.height = 192;
     const x = c.getContext('2d')!;
+    x.scale(2, 2);
     x.lineJoin = 'round'; x.lineCap = 'round';
-    const ink = '#2b2420', paper = '#efe6d2';
+    const ink = '#16202b', paper = '#ffffff';
     // soft drop shadow so tokens sit on the map
-    x.fillStyle = 'rgba(43,36,32,0.28)';
+    x.fillStyle = 'rgba(22,32,43,0.25)';
     x.beginPath(); x.ellipse(48, 86, 22, 6, 0, 0, Math.PI * 2); x.fill();
     if (kind === 'legion') {
       x.beginPath();
@@ -366,7 +472,7 @@ export class GlobeView {
     this.unitGroup.clear();
     for (const u of this.units) {
       const kind = u.nation === 0 ? 'garrison' : u.type;
-      const col = u.nation === 0 ? '#a99f8a' : this.colors.get(u.nation) || '#777';
+      const col = u.nation === 0 ? '#c9ced3' : this.colors.get(u.nation) || '#777';
       const sp = new THREE.Sprite(this.tokenMat(kind, col));
       sp.center.set(0.5, 0.1);
       sp.userData.unit = u;
@@ -433,9 +539,10 @@ export class GlobeView {
     this.ray.setFromCamera(v, this.camera);
     const hit = this.ray.intersectObject(this.flat ? this.plane : this.globe)[0];
     if (!hit || !hit.uv) return null;
-    const x = Math.min(this.W - 1, Math.max(0, Math.floor(hit.uv.x * this.W)));
-    const y = Math.min(this.H - 1, Math.max(0, Math.floor((1 - hit.uv.y) * this.H)));
-    const id = this.raster[y * this.W + x];
+    // same lookup as the shader, so the region under the cursor is the one drawn there
+    const lat = (hit.uv.y - 0.5) * 180, lon = hit.uv.x * 360 - 180;
+    const q = latLonToVec(lat, lon);
+    const id = this.locate(q[0], q[1], q[2]);
     return this.map.regions[id]?.type === 'ice' ? null : id;
   }
   private bindPointer(interactive: boolean) {
@@ -524,7 +631,7 @@ export class GlobeView {
     // keep tokens readable at any zoom
     const s = this.flat ? Math.max(0.45, Math.min(1.3, dist / 2.2)) : Math.max(0.55, Math.min(1.2, (dist - 1) * 0.6));
     const tok = (this.flat ? 0.05 : 0.042) * s;
-    this.unitGroup.children.forEach((c) => c.scale.set(tok, tok, 1));
+    this.unitGroup.children.forEach((c) => { const k = (c.userData.unit as Unit).nation === 0 ? 0.72 : 1; c.scale.set(tok * k, tok * k, 1); });
     this.markerGroup.children.forEach((c) => c.scale.setScalar(s));
     this.controls.rotateSpeed = this.flat ? 0.5 : Math.max(0.08, Math.min(0.6, (dist - 1) * 0.35));
     this.renderer.render(this.scene, this.camera);
@@ -547,12 +654,17 @@ export class GlobeView {
       boxes.push([x, y, w, h]); return true;
     };
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const draw = (text: string, x: number, y: number, font: string, color: string, spacing: number) => {
+    ctx.lineJoin = 'round'; ctx.miterLimit = 2;
+    // White halo under dark type keeps every name readable on land, sea and nation colours alike.
+    const SANS = '"Source Sans 3", "Segoe UI", system-ui, sans-serif';
+    const SERIF = '"Fraunces Variable", Georgia, serif';
+    const draw = (text: string, x: number, y: number, font: string, color: string, spacing: number, halo = 'rgba(255,255,255,0.92)') => {
       ctx.font = font;
       (ctx as any).letterSpacing = spacing + 'px';
-      const w = ctx.measureText(text).width + 6, h = 14;
+      const m = ctx.measureText(text);
+      const w = m.width + 10, h = 16;
       if (!fits(x - w / 2, y - h / 2, w, h)) return;
-      ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(239,230,210,0.75)';
+      ctx.lineWidth = halo.startsWith('rgba(255') ? 4 : 2.5; ctx.strokeStyle = halo;
       ctx.strokeText(text, x, y);
       ctx.fillStyle = color; ctx.fillText(text, x, y);
     };
@@ -560,17 +672,20 @@ export class GlobeView {
     if (level === 0) {
       for (const [name, p] of this.continentCentres()) {
         const s = this.project(p);
-        if (s) draw(name.replace(/^the /, '').toUpperCase(), s.x, s.y, '600 13px "Fraunces Variable", Georgia, serif', name.startsWith('the') ? '#2f4658' : '#3a2e24', 4);
+        const sea = name.startsWith('the');
+        if (s) draw(name.replace(/^the /, ''), s.x, s.y, sea ? `italic 500 16px ${SERIF}` : `700 14px ${SANS}`, sea ? 'rgba(244,248,251,0.95)' : '#16202b', sea ? 0.4 : 1.5, sea ? 'rgba(28,56,80,0.35)' : undefined);
       }
       return;
     }
-    const regions = this.map.regions.filter((r) => r.type !== 'ice' && (level === 2 || r.holding || (r.type === 'sea' && r.terrain === 'deep' && r.id % 5 === 0)));
+    // holdings first so they win the collision test, then the rest
+    const regions = this.map.regions
+      .filter((r) => r.type !== 'ice' && (level === 2 || r.holding || (r.type === 'sea' && r.terrain === 'deep' && r.id % 5 === 0)))
+      .sort((a, b) => Number(b.holding) - Number(a.holding));
     for (const r of regions) {
       const s = this.project(this.posLL(r.lat, r.lon, 0.003));
       if (!s) continue;
-      const land = r.type === 'land';
-      const label = land ? r.name.toUpperCase() : r.name;
-      draw(label, s.x, s.y + 13, land ? `${r.holding ? 600 : 500} ${r.holding ? 10 : 9}px "Fraunces Variable", Georgia, serif` : 'italic 400 10px "Fraunces Variable", Georgia, serif', land ? '#2b2420' : '#2c4558', land ? 1.4 : 0.5);
+      if (r.type === 'land') draw(r.name, s.x, s.y + 15, `${r.holding ? 700 : 600} ${r.holding ? 12.5 : 11.5}px ${SANS}`, r.holding ? '#16202b' : '#2d3946', 0.2);
+      else draw(r.name, s.x, s.y, `italic 450 12.5px ${SERIF}`, 'rgba(240,246,250,0.9)', 0.3, 'rgba(28,56,80,0.3)');
     }
   }
   private project(p: THREE.Vector3): { x: number; y: number } | null {
