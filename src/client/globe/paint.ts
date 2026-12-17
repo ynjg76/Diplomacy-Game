@@ -18,7 +18,7 @@ function hash(x: number, y: number) {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-export function paintBase(map: GameMap, raster: Uint16Array, W: number, H: number): Uint8Array {
+export function paintBase(map: GameMap, raster: Uint16Array, W: number, H: number): { rgba: Uint8Array; dist: Float32Array } {
   const out = new Uint8Array(W * H * 4);
   const kind = new Uint8Array(map.regions.length); // 0 sea, 1 land, 2 ice
   map.regions.forEach((r, i) => (kind[i] = r.type === 'land' ? 1 : r.type === 'ice' ? 2 : 0));
@@ -57,9 +57,7 @@ export function paintBase(map: GameMap, raster: Uint16Array, W: number, H: numbe
         const d = dist[i];
         const t = Math.min(1, d / 26);
         c = [SEA_NEAR[0] + (SEA_FAR[0] - SEA_NEAR[0]) * t, SEA_NEAR[1] + (SEA_FAR[1] - SEA_NEAR[1]) * t, SEA_NEAR[2] + (SEA_FAR[2] - SEA_NEAR[2]) * t];
-        // contour lines echoing the coast
-        const dd = d / Math.sqrt(stretch);
-        for (const k of [3.2, 7.5, 13]) if (Math.abs(dd - k) < 0.55) { c = [c[0] * 0.84, c[1] * 0.86, c[2] * 0.88]; }
+        // contour lines echoing the coast are drawn by the globe shader from `dist`, so they stay smooth up close
         const m = 1 + n * 0.06;
         c = [c[0] * m, c[1] * m, c[2] * m];
       } else {
@@ -82,15 +80,13 @@ export function paintBase(map: GameMap, raster: Uint16Array, W: number, H: numbe
         } else if (r.terrain === 'steppe') {
           if (hash(xs, y) < 0.03) c = mix(c, [120, 110, 70], 0.35);
         }
-        // coastline ink and inner shore wash
-        const nb = [raster[y * W + ((x + 1) % W)], raster[y * W + ((x - 1 + W) % W)], y > 0 ? raster[(y - 1) * W + x] : id, y < H - 1 ? raster[(y + 1) * W + x] : id];
-        if (nb.some((j) => kind[j] === 0)) c = mix(c, INK, 0.82);
+        // the coastline itself is inked by the shader at the exact border
         if (kind[id] === 2) c = [233 + n * 10, 236 + n * 10, 232 + n * 8];
       }
       out[i * 4] = clamp(c[0]); out[i * 4 + 1] = clamp(c[1]); out[i * 4 + 2] = clamp(c[2]); out[i * 4 + 3] = 255;
     }
   }
-  return out;
+  return { rgba: out, dist };
 }
 const clamp = (v: number) => (v < 0 ? 0 : v > 255 ? 255 : v | 0);
 function mix(a: [number, number, number], b: [number, number, number], t: number): [number, number, number] {

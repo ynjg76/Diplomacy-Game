@@ -32,7 +32,8 @@ export function Play() {
   const [menu, setMenu] = useState(false);
   const [openDm, setOpenDm] = useState<number | null>(null);
   const [replay, setReplay] = useState<DayReport | null>(null);
-  const [radialPos, setRadialPos] = useState<{ x: number; y: number; visible: boolean } | null>(null);
+  const [hideProt, setHideProt] = useState(() => !!prefs.get('ob-prot-seen'));
+  const [help, setHelp] = useState(false);
   const saveTimer = useRef<any>(null);
   const loaded = useRef(false);
 
@@ -154,15 +155,6 @@ export function Play() {
   const handlers = useRef({ onRegionClick, onDrag });
   handlers.current = { onRegionClick, onDrag };
 
-  // radial menu follows the selected unit
-  useEffect(() => {
-    if (selected === null) { setRadialPos(null); return; }
-    let raf = 0;
-    const f = () => { if (g.current) setRadialPos(g.current.screenOf(selected)); raf = requestAnimationFrame(f); };
-    f();
-    return () => cancelAnimationFrame(raf);
-  }, [selected]);
-
   // ---------- keyboard ----------
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
@@ -220,27 +212,26 @@ export function Play() {
   const hoverUnit = hover ? unitAt.get(hover.r) : undefined;
   const ownerOf = (r: number) => nation(world.owner[r]);
 
-  let barText = 'Click one of your units to give it an order. Drag a unit onto a neighbour to move it.';
+  let barText = 'Click one of your units to give it an order, or drag it onto a neighbouring region.';
   if (replay) barText = `Replaying day ${replay.day}. Coloured arrows show every order; red ones failed.`;
-  else if (sel && mode === 'move') barText = `${cap(sel.type)} ${map.regions[sel.region].name} → choose a glowing region to move into`;
-  else if (sel && mode === 'support') barText = helper === null ? `${cap(sel.type)} ${map.regions[sel.region].name} supports… choose the unit to help` : `${cap(sel.type)} ${map.regions[sel.region].name} supports ${map.regions[helper].name} → choose where (its own region = support it holding)`;
-  else if (sel && mode === 'convoy') barText = helper === null ? `Fleet ${map.regions[sel.region].name} convoys… choose a legion` : `Fleet ${map.regions[sel.region].name} convoys ${map.regions[helper].name} → choose a landing coast`;
-  else if (sel) barText = describeOrder(map, orders.get(sel.region) ?? { kind: 'hold', unit: sel.region }, sel.type);
+  else if (sel && mode === 'move') barText = 'Click a highlighted region to move there, or pick another order.';
+  else if (sel && mode === 'support') barText = helper === null ? 'Click the unit you want to help.' : `Click where ${map.regions[helper].name} is going, or click it again to help it hold.`;
+  else if (sel && mode === 'convoy') barText = helper === null ? 'Click the legion to carry.' : 'Click the coast to land on.';
+  else if (sel) barText = 'Current order: ' + describeOrder(map, orders.get(sel.region) ?? { kind: 'hold', unit: sel.region }, sel.type);
 
   return (
     <div className={`game ${leftOpen ? '' : 'left-closed'} ${rightOpen ? '' : 'right-closed'} m-${mPanel}`}>
       <header className="topbar">
-        <a className="brand" href="#/"><Seal size={26} /><span className="hide-sm">Oathbound</span></a>
-        <div className="sep" />
-        <Flag flag={n.flag} width={30} />
-        <div className="stat hide-sm"><small>Nation</small><span style={{ fontFamily: 'var(--serif)', fontWeight: 600 }}>{n.name}</span></div>
-        <div className="stat"><small>Day</small><span>{world.day}</span></div>
-        <div className={`stat ${left_ms < 3600000 ? 'urgent' : ''}`}><small>Tick in</small><span>{fmtCountdown(left_ms)}</span></div>
-        <div className="stat hide-sm"><small>Muster</small><span>{world.daysToMuster === 0 ? 'today' : `${world.daysToMuster}d`}</span></div>
-        <div className="stat hide-sm"><small>Holdings</small><span>{n.holdings}</span></div>
-        <div className="stat hide-sm"><small>Units</small><span>{n.units}</span></div>
-        {my.protected && <span className="pill prot hide-sm" title="Other players cannot attack you, and you cannot attack them">Protected until day {n.protectedUntil}</span>}
+        <a className="brand" href="#/" aria-label="Oathbound home"><Seal size={26} /><span className="hide-sm">Oathbound</span></a>
+        <div className="sep hide-sm" />
+        <a className="who" href={`#/nation/${n.id}`} title={my.protected ? `Protected from other players until day ${n.protectedUntil}` : undefined}>
+          <Flag flag={n.flag} width={30} />
+          <span className="hide-sm"><b>{n.name}</b><small>{n.holdings} holdings · {n.units} units{my.protected ? ' · protected' : ''}</small></span>
+        </a>
         <div className="grow" />
+        <div className={`daychip ${left_ms < 3600000 ? 'urgent' : ''}`} title={world.daysToMuster === 0 ? 'Muster day: build or disband after this tick' : `Muster in ${world.daysToMuster} days`}>
+          <span>Day {world.day}</span><span className="t">{fmtCountdown(left_ms)}</span>
+        </div>
         <button className={`ready ${my.ready ? 'on' : ''}`} onClick={toggleReady} title="Space">
           <span className="seal">{my.ready && <Icon name="seal" size={14} />}</span>{my.ready ? 'Orders sealed' : missing ? `${missing} without orders` : 'Seal my orders'}
         </button>
@@ -296,7 +287,11 @@ export function Play() {
           v.setArrows([...orders.values()].map((o) => toArrow(o, INK, false)));
         }} />
         {replay && <div className="banner">Replay of day {replay.day} · <button className="btn small" onClick={() => g.current?.animateFrom(replay.before)}>Play again</button> <button className="btn small ghost" onClick={() => setReplay(null)}>Back to today</button></div>}
-        {!replay && my.protected && !sel && <div className="banner">Newcomer protection: free cities are fair game, other players are not (until day {n.protectedUntil}).</div>}
+        {!replay && my.protected && !sel && !hideProt && (
+          <div className="banner">Free cities are fair game. Other players can’t attack you, or be attacked by you, until day {n.protectedUntil}.
+            <button className="x" aria-label="Dismiss" onClick={() => { prefs.set('ob-prot-seen', String(n.protectedUntil)); setHideProt(true); }}><Icon name="x" size={14} /></button>
+          </div>
+        )}
         {hover && hoverRegion && (
           <div className="tooltip" style={{ left: hover.x, top: hover.y }}>
             <b>{hoverRegion.name}</b> <span className="muted">· {hoverRegion.type === 'sea' ? hoverRegion.terrain === 'deep' ? 'open sea' : 'coastal waters' : hoverRegion.terrain}</span>
@@ -305,34 +300,56 @@ export function Play() {
             {hoverUnit && <div>{hoverUnit.nation === 0 ? 'Free-city garrison' : `${cap(hoverUnit.type)} of ${nation(hoverUnit.nation)?.name}`}</div>}
           </div>
         )}
-        {sel && radialPos?.visible && !replay && (
-          <div className="radial" style={{ left: radialPos.x, top: radialPos.y }}>
-            {[
-              ['hold', 'Hold', -90, () => { setOrder({ kind: 'hold', unit: sel.region }); finish(); }],
-              ['move', 'Move', -30, () => { setMode('move'); setHelper(null); }],
-              ['support', 'Supp', 30, () => { setMode('support'); setHelper(null); }],
-              ...(sel.type === 'fleet' && map.regions[sel.region].type === 'sea' ? [['convoy', 'Conv', 90, () => { setMode('convoy'); setHelper(null); }]] : []),
-              ['x', 'Close', 150, finish],
-            ].map(([k, label, ang, fn]: any) => (
-              <button key={k} className={mode === k ? 'on' : ''} title={`${label} (${String(k)[0].toUpperCase()})`}
-                style={{ left: Math.cos((ang * Math.PI) / 180) * 62, top: Math.sin((ang * Math.PI) / 180) * 62 }} onClick={fn}>
-                <Icon name={k} size={17} /><span>{label}</span>
-              </button>
-            ))}
+        <div className="maptools" role="toolbar" aria-label="Map">
+          <button className="zoom" title="Zoom in" aria-label="Zoom in" onClick={() => g.current?.camera.position.multiplyScalar(0.85)}><Icon name="plus" /></button>
+          <button className="zoom" title="Zoom out" aria-label="Zoom out" onClick={() => g.current?.camera.position.multiplyScalar(1.15)}><Icon name="minus" /></button>
+          <span className="div" />
+          <button title={flat ? 'Globe (F)' : 'Flat map (F)'} aria-label={flat ? 'Show globe' : 'Show flat map'} onClick={toggleFlat}><Icon name={flat ? 'globe' : 'map'} /></button>
+          <button title="Back to my homeland" aria-label="Back to my homeland" onClick={() => n.home[0] !== undefined && g.current?.flyTo(n.home[0], 2.4)}><Icon name="home" /></button>
+          <span className="div" />
+          <button title="Map key and shortcuts" aria-label="Map key and shortcuts" className={help ? 'on' : ''} onClick={() => setHelp(!help)}><Icon name="info" /></button>
+        </div>
+        {help && (
+          <div className="helpcard" role="dialog" aria-label="Map key and shortcuts">
+            <h4>On the map</h4>
+            <div className="keygrid">
+              <svg width="16" height="16"><circle cx="8" cy="8" r="5" fill="none" stroke={INK} strokeWidth="1.6" /></svg><span>Holding (a city that counts for supply)</span>
+              <Icon name="legion" size={16} /><span>Legion, moves on land</span>
+              <Icon name="fleet" size={16} /><span>Fleet, moves at sea and along coasts</span>
+              <svg width="16" height="16"><path d="M5 14V6l3-2 3 2v8z" fill="#c9ced3" stroke={INK} /></svg><span>Free city garrison</span>
+            </div>
+            <h4>Shortcuts</h4>
+            <div className="keygrid">
+              <span className="kbd">Tab</span><span>Next unit without orders</span>
+              <span className="kbd">H M S C</span><span>Hold, move, support, convoy</span>
+              <span className="kbd">Z</span><span>Undo</span>
+              <span className="kbd">F</span><span>Globe or flat map</span>
+              <span className="kbd">Space</span><span>Seal my orders</span>
+            </div>
           </div>
         )}
-        <div className="maptools">
-          <button className="btn" title="Zoom in" onClick={() => g.current?.controls && (g.current.camera.position.multiplyScalar(0.85))}><Icon name="plus" /></button>
-          <button className="btn" title="Zoom out" onClick={() => g.current?.controls && (g.current.camera.position.multiplyScalar(1.15))}><Icon name="minus" /></button>
-          <button className="btn" title="Globe or flat map (F)" onClick={toggleFlat}><Icon name={flat ? 'globe' : 'map'} /></button>
-          <button className="btn" title="Back to my homeland" onClick={() => n.home[0] !== undefined && g.current?.flyTo(n.home[0], 2.4)}><Icon name="home" /></button>
-        </div>
-        <div className="legend">
-          <svg width="16" height="16"><circle cx="8" cy="8" r="5" fill="none" stroke={INK} strokeWidth="1.6" /></svg><span>Holding</span>
-          <Icon name="legion" size={16} /><span>Legion</span>
-          <Icon name="fleet" size={16} /><span>Fleet</span>
-          <svg width="16" height="16"><path d="M5 14V6l3-2 3 2v8z" fill="#b9c2ca" stroke={INK} /></svg><span>Free city</span>
-        </div>
+        {!replay && (
+          <div className={`commandbar ${sel ? 'active' : ''}`}>
+            {sel ? (
+              <>
+                <div className="what"><Icon name={sel.type} size={18} /><span><b>{cap(sel.type)} in {map.regions[sel.region].name}</b><small>{barText}</small></span></div>
+                <div className="seg" role="group" aria-label="Order">
+                  {([
+                    ['hold', 'Hold', 'H', () => { setOrder({ kind: 'hold', unit: sel.region }); finish(); }],
+                    ['move', 'Move', 'M', () => { setMode('move'); setHelper(null); }],
+                    ['support', 'Support', 'S', () => { setMode('support'); setHelper(null); }],
+                    ...(sel.type === 'fleet' && map.regions[sel.region].type === 'sea' ? [['convoy', 'Convoy', 'C', () => { setMode('convoy'); setHelper(null); }]] : []),
+                  ] as [string, string, string, () => void][]).map(([k, label, key, fn]) => (
+                    <button key={k} className={mode === k ? 'on' : ''} onClick={fn} title={`${label} (${key})`}><Icon name={k} size={16} />{label}</button>
+                  ))}
+                </div>
+                <button className="close" onClick={finish} aria-label="Done with this unit (Esc)"><Icon name="x" size={16} /></button>
+              </>
+            ) : (
+              <div className="what"><Icon name="scroll" size={18} /><span><small>{barText}</small></span></div>
+            )}
+          </div>
+        )}
       </main>
 
       <aside className={`rail right ${rightOpen ? '' : 'closed'}`}>
@@ -343,20 +360,9 @@ export function Play() {
         <div className="railbody"><Chat myId={n.id} openDm={openDm} onOpened={() => setOpenDm(null)} /></div>
       </aside>
 
-      <footer className="orderbar">
-        <Icon name={mode ?? 'scroll'} />
-        <div className="text">{barText}</div>
-        <span className="show-sm" style={{ gap: 6 }}>
-          <button className={`btn small ${mPanel === 'left' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('left'); setLeftOpen(true); }}>Orders</button>
-          <button className={`btn small ${mPanel === 'right' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('right'); setRightOpen(true); }}>Chat{my.unread ? ` (${my.unread})` : ''}</button>
-        </span>
-        <span className="muted hide-sm hints" style={{ fontSize: '0.8rem' }}>
-          <span><span className="kbd">Tab</span> next unit</span>
-          <span><span className="kbd">H</span><span className="kbd">M</span><span className="kbd">S</span><span className="kbd">C</span> orders</span>
-          <span><span className="kbd">Z</span> undo</span>
-          <span><span className="kbd">F</span> flat map</span>
-          <span><span className="kbd">Space</span> seal</span>
-        </span>
+      <footer className="orderbar show-sm">
+        <button className={`btn small ${mPanel === 'left' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('left'); setLeftOpen(true); }}>Orders</button>
+        <button className={`btn small ${mPanel === 'right' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('right'); setRightOpen(true); }}>Chat{my.unread ? ` (${my.unread})` : ''}</button>
       </footer>
     </div>
   );

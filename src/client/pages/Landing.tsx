@@ -107,7 +107,7 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="section" style={{ paddingTop: 0 }}>
+      <section className="section">
         <div className="section-head" data-reveal="up">
           <h2>Four orders. No dice.</h2>
           <p>Every unit gets one order a day. Battles are decided by how many units back a move, so the strongest coalition wins, not the luckiest roll.</p>
@@ -125,7 +125,7 @@ export function Landing() {
         </div>
       </section>
 
-      <section className="section" style={{ paddingTop: 0 }}>
+      <section className="section">
         <div className="dispatch">
           <div data-reveal="left">
             <h2>{world?.lastDay ? `News from day ${world.lastDay}` : 'The world awaits its first day'}</h2>
