@@ -9,7 +9,7 @@ import { CULTURES, cultureById } from './names.ts';
 import { mulberry32, pick, shuffle } from './rng.ts';
 import { botOrders } from './bots.ts';
 
-export const PROTECTION_DAYS = 14;
+export const PROTECTION_DAYS = 3;
 export const DORMANT_AFTER = 7;
 export const MUSTER_EVERY = 7;
 

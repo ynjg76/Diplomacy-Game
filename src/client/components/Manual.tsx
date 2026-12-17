@@ -219,7 +219,7 @@ export const CHAPTERS: Chapter[] = [
     id: 'safety', title: 'Protection and endings', summary: 'New players, falling and going quiet.',
     body: () => (<>
       <dl className="ctl">
-        <dt>Protection</dt><dd>For the first 14 days, other players cannot attack you and you cannot attack them. Free cities and computer-run nations are open to you from day one.</dd>
+        <dt>Protection</dt><dd>For the first 3 days, other players cannot attack you and you cannot attack them. Free cities and computer-run nations are open to you from day one.</dd>
         <dt>Falling</dt><dd>Lose your last holding and your nation falls. You can found a new one the next day.</dd>
         <dt>Going quiet</dt><dd>Seven days without orders and your nation goes dormant: its units vanish and its cities become free again.</dd>
         <dt>Joining</dt><dd>Anyone can found a nation on any day, in one of seven cultures: {CULTURES.map((c) => c.name).join(', ')}.</dd>
