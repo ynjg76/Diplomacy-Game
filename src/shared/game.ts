@@ -187,6 +187,7 @@ export class Game {
       stats: {
         nations: nations.filter((n) => n.status === 'active').length,
         players: nations.filter((n) => n.status === 'active' && !n.bot).length,
+        sealed: nations.filter((n) => n.sealed).length,
         battlesYesterday: last ? last.dislodged.length + last.results.filter((r) => r.order.kind === 'move' && !r.success).length : 0,
         freeCities: this.map.regions.filter((r) => r.holding && this.w.owner[r.id] === 0).length,
       },
@@ -202,6 +203,8 @@ export class Game {
       holdings: this.holdingsOf(n.id), units: this.w.units.filter((u) => u.nation === n.id).length,
       ownerName: n.owner ? this.db.users.find((u) => u.id === n.owner)?.username ?? null : null,
       coalition: this.db.coalitions.find((c) => c.members.includes(n.id))?.id ?? null,
+      /** Has this player sealed today's orders? Shows the status only, never the orders. */
+      sealed: !n.bot && n.status === 'active' && !!this.db.ready[n.id],
     };
   }
   nationPage(_t: Caller, a: { id: number }) {

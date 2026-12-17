@@ -685,3 +685,9 @@ h4.op-sub { font-size: 0.86rem; color: var(--ink-2); margin-top: 1rem; }
 /* order advice: why an order will not work / why it failed */
 .ocard .owarn { display: block; margin-top: 0.3rem; font-size: 0.78rem; line-height: 1.35; color: var(--oxblood); }
 .result-bad .why { color: var(--ink-2); }
+
+/* who has sealed today's orders */
+.daychip .sealedcount { font-size: 0.78rem; font-weight: 600; color: var(--ink-3); border-left: 1px solid var(--rule); padding-left: 0.6rem; }
+.pill.sealed { color: var(--verdigris); background: #eaf4f1; border-color: #bfdcd3; }
+.pill.unsealed { color: var(--ink-3); border-color: var(--rule); }
+@media (max-width: 640px) { .daychip .sealedcount { display: none; } }

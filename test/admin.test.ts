@@ -89,3 +89,17 @@ describe('auto-continue and admin emails', () => {
     expect(JSON.stringify(g.world())).not.toContain('boss@x.io');
   });
 });
+
+describe('sealed status', () => {
+  it('shows who has sealed without revealing orders', () => {
+    const { g } = setup();
+    g.found(A, { culture: 'keshi', region: g.startSpots(undefined, { culture: 'keshi' })[0].region, name: 'Aland', color: '#aa3333', flag });
+    g.found(B, { culture: 'halvardi', region: g.startSpots(undefined, { culture: 'halvardi' })[0].region, name: 'Boland', color: '#3333aa', flag });
+    g.setReady(A, { ready: true });
+    const w = g.world();
+    expect(w.stats).toMatchObject({ players: 2, sealed: 1 });
+    expect(w.nations.find((n) => n.name === 'Aland')!.sealed).toBe(true);
+    expect(w.nations.find((n) => n.name === 'Boland')!.sealed).toBe(false);
+    expect(JSON.stringify(w)).not.toContain('"orders"');
+  });
+});
