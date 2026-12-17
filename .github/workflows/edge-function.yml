@@ -1,0 +1,34 @@
+# Deploys the game API (Supabase Edge Function "game") when its code changes on main.
+# Needs a repository secret SUPABASE_ACCESS_TOKEN (supabase.com > Account > Access Tokens).
+# Without it the job is skipped and the function can be deployed by hand (see README).
+name: Deploy game API to Supabase
+
+on:
+  push:
+    branches: [main]
+    paths: ['src/shared/**', 'src/edge/**', 'src/server/pgstore.ts', 'src/server/rpc.ts', 'src/server/auth.ts', 'scripts/build-edge.mjs', 'supabase/**']
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF || 'yjnihxruekwfbwmamzna' }}
+    steps:
+      - uses: actions/checkout@v4
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+      - uses: actions/setup-node@v4
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+        with:
+          node-version: 22
+          cache: npm
+      - if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: npm ci && npm run build:edge
+      - uses: supabase/setup-cli@v1
+        if: env.SUPABASE_ACCESS_TOKEN != ''
+      - if: env.SUPABASE_ACCESS_TOKEN != ''
+        run: |
+          supabase functions deploy game --project-ref "$PROJECT_REF" --no-verify-jwt
+      - if: env.SUPABASE_ACCESS_TOKEN == ''
+        run: echo "SUPABASE_ACCESS_TOKEN is not set; skipping the deploy."

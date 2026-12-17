@@ -53,6 +53,11 @@ export interface Deps {
   save: () => void;
 }
 
+/** Who is calling: a local session token (demo and cookie mode) or an identity the server has
+ *  already verified, such as a Supabase Auth user id. */
+export type Caller = string | { uid: string } | undefined;
+export const USERNAME_RULE = /^[\w .-]{2,24}$/;
+
 export class GameError extends Error {}
 const fail = (m: string): never => { throw new GameError(m); };
 
@@ -84,9 +89,13 @@ export class Game {
   // ---------------- helpers ----------------
   private get w() { return this.db.world; }
   nation(id: number) { return this.w.nations.find((n) => n.id === id); }
-  private userBy(token?: string) { const id = token ? this.db.sessions[token] : undefined; return id ? this.db.users.find((u) => u.id === id) : undefined; }
-  private requireUser(token?: string) { return this.userBy(token) ?? fail('Please log in first.'); }
-  private requireNation(token?: string) {
+  private userBy(c?: Caller) {
+    const id = typeof c === 'object' ? c.uid : c ? this.db.sessions[c] : undefined;
+    return id ? this.db.users.find((u) => u.id === id) : undefined;
+  }
+  hasUser(id: string) { return this.db.users.some((u) => u.id === id); }
+  private requireUser(token?: Caller) { return this.userBy(token) ?? fail('Please log in first.'); }
+  private requireNation(token?: Caller) {
     const u = this.requireUser(token);
     const n = u.nationId ? this.nation(u.nationId) : undefined;
     if (!n || n.status !== 'active') fail('You need a nation first.');
@@ -102,10 +111,10 @@ export class Game {
   isMusterDay(day = this.w.day) { return day % MUSTER_EVERY === 0; }
 
   // ---------------- accounts ----------------
-  async signup(_t: string | undefined, a: { username: string; email: string; password: string }) {
+  async signup(_t: Caller, a: { username: string; email: string; password: string }) {
     const username = String(a.username || '').trim();
     const email = String(a.email || '').trim().toLowerCase();
-    if (!/^[\w .-]{2,24}$/.test(username)) fail('Usernames are 2 to 24 letters, numbers, spaces, dots or dashes.');
+    if (!USERNAME_RULE.test(username)) fail('Usernames are 2 to 24 letters, numbers, spaces, dots or dashes.');
     if (!/^\S+@\S+\.\S+$/.test(email)) fail('That email address does not look right.');
     if (String(a.password || '').length < 8) fail('Passwords need at least 8 characters.');
     if (this.db.users.some((u) => u.email === email)) fail('An account with that email already exists.');
@@ -117,7 +126,7 @@ export class Game {
     this.deps.save();
     return { token, me: this.me(token) };
   }
-  async login(_t: string | undefined, a: { login: string; password: string }) {
+  async login(_t: Caller, a: { login: string; password: string }) {
     const l = String(a.login || '').trim().toLowerCase();
     const user = this.db.users.find((u) => u.email === l || u.username.toLowerCase() === l);
     if (!user || !(await this.deps.verify(String(a.password || ''), user.hash))) fail('That email or password is not right.');
@@ -126,8 +135,28 @@ export class Game {
     this.deps.save();
     return { token, me: this.me(token) };
   }
-  logout(t?: string) { if (t) delete this.db.sessions[t]; this.deps.save(); return { ok: true }; }
-  me(t?: string) {
+  logout(t?: Caller) { if (typeof t === 'string') delete this.db.sessions[t]; this.deps.save(); return { ok: true }; }
+  private checkUsername(raw: unknown) {
+    const username = String(raw || '').trim();
+    if (!USERNAME_RULE.test(username)) fail('Usernames are 2 to 24 letters, numbers, spaces, dots or dashes.');
+    if (this.db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) fail('That username is taken.');
+    return username;
+  }
+  /** Creates the game profile for an account managed elsewhere (Supabase Auth). The id is the
+   *  external user id; there is no local password. Throws GameError if the name is bad or taken. */
+  addExternalUser(id: string, email: string, username: string) {
+    if (this.hasUser(id)) return this.me({ uid: id });
+    const name = this.checkUsername(username);
+    this.db.users.push({ id, username: name, email: String(email || '').toLowerCase(), hash: '', isAdmin: this.db.users.length === 0, createdAt: this.deps.now(), nationId: null });
+    this.deps.save();
+    return this.me({ uid: id });
+  }
+  /** Keeps the stored email in step with the auth provider. */
+  syncEmail(id: string, email: string) {
+    const u = this.db.users.find((x) => x.id === id);
+    if (u && email && u.email !== email.toLowerCase()) { u.email = email.toLowerCase(); this.deps.save(); }
+  }
+  me(t?: Caller) {
     const u = this.userBy(t);
     if (!u) return null;
     const n = u.nationId ? this.nation(u.nationId) : undefined;
@@ -163,13 +192,13 @@ export class Game {
       coalition: this.db.coalitions.find((c) => c.members.includes(n.id))?.id ?? null,
     };
   }
-  nationPage(_t: string | undefined, a: { id: number }) {
+  nationPage(_t: Caller, a: { id: number }) {
     const n = this.nation(Number(a.id)) ?? fail('No such nation.');
     const history = this.db.reports.map((r) => ({ day: r.day, holdings: r.holdings[n!.id] ?? 0 }));
     const events = this.db.reports.flatMap((r) => r.captures.filter((c) => c.from === n!.id || c.to === n!.id).map((c) => ({ day: r.day, ...c }))).slice(-30);
     return { nation: this.publicNation(n!), history, events, regions: this.w.owner.map((o, i) => (o === n!.id ? i : -1)).filter((i) => i >= 0) };
   }
-  reports(_t: string | undefined, a: { from?: number }) {
+  reports(_t: Caller, a: { from?: number }) {
     const from = Number(a?.from ?? 0);
     return this.db.reports.filter((r) => r.day >= from).slice(-30);
   }
@@ -178,7 +207,7 @@ export class Game {
   }
 
   // ---------------- founding ----------------
-  startSpots(_t: string | undefined, a: { culture: string }) {
+  startSpots(_t: Caller, a: { culture: string }) {
     const c = cultureById(a.culture) ?? fail('Unknown culture.');
     const occupied = this.w.units.filter((u) => u.nation > 0).map((u) => u.region);
     const ownedRegions = this.w.owner.map((o, i) => (o > 0 ? i : -1)).filter((i) => i >= 0);
@@ -200,7 +229,7 @@ export class Game {
       .sort((a, b) => d[a.id] - d[b.id]);
     return near.length >= 2 ? [start, near[0].id, near[1].id] : [start];
   }
-  found(t: string | undefined, a: { culture: string; region: number; name: string; motto?: string; color: string; flag: Flag }) {
+  found(t: Caller, a: { culture: string; region: number; name: string; motto?: string; color: string; flag: Flag }) {
     const user = this.requireUser(t);
     if (user.nationId && this.nation(user.nationId)?.status === 'active') fail('You already lead a nation.');
     const nation = this.createNation(a, user.id, false);
@@ -236,7 +265,7 @@ export class Game {
   }
 
   // ---------------- orders ----------------
-  myState(t?: string) {
+  myState(t?: Caller) {
     const u = this.userBy(t);
     if (!u) return null;
     const n = u.nationId ? this.nation(u.nationId) : undefined;
@@ -250,7 +279,7 @@ export class Game {
       unread: this.unread(u.id, n.id),
     };
   }
-  setOrders(t: string | undefined, a: { orders: Order[] }) {
+  setOrders(t: Caller, a: { orders: Order[] }) {
     const n = this.requireNation(t);
     const ctx = this.ctx();
     const clean: Order[] = [];
@@ -268,14 +297,14 @@ export class Game {
     this.deps.save();
     return { orders: clean, errors };
   }
-  setReady(t: string | undefined, a: { ready: boolean }) {
+  setReady(t: Caller, a: { ready: boolean }) {
     const n = this.requireNation(t);
     this.db.ready[n.id] = !!a.ready;
     n.lastOrdersDay = this.w.day;
     this.deps.save();
     return { ready: this.db.ready[n.id] };
   }
-  setStanding(t: string | undefined, a: Standing) {
+  setStanding(t: Caller, a: Standing) {
     const n = this.requireNation(t);
     const retreats: Record<number, number> = {};
     for (const [k, v] of Object.entries(a.retreats || {})) retreats[Number(k)] = Number(v);
@@ -291,12 +320,12 @@ export class Game {
     if (this.deps.now() >= this.w.nextTickAt) { this.tick(); return true; }
     return false;
   }
-  resolveNow(t: string | undefined) {
+  resolveNow(t: Caller) {
     const u = this.requireUser(t);
     if (!u.isAdmin && !this.db.settings.openTick) fail('Only the world admin can resolve early.');
     return { report: this.tick() };
   }
-  setTickSchedule(t: string | undefined, a: { hour?: number; minute?: number; everyMinutes?: number }) {
+  setTickSchedule(t: Caller, a: { hour?: number; minute?: number; everyMinutes?: number }) {
     const u = this.requireUser(t);
     if (!u.isAdmin) fail('Only the world admin can change the schedule.');
     const s = this.db.settings;
@@ -470,7 +499,7 @@ export class Game {
     if (channel.startsWith('co:')) return !!this.db.coalitions.find((c) => c.id === Number(channel.slice(3)))?.members.includes(nation.id);
     return false;
   }
-  channels(t: string | undefined) {
+  channels(t: Caller) {
     const u = this.requireUser(t);
     const n = this.requireNation(t);
     const conts = new Set(this.w.owner.map((o, i) => (o === n.id ? this.map.regions[i].continent : null)).filter(Boolean) as string[]);
@@ -492,7 +521,7 @@ export class Game {
     const reads = this.db.reads[userId] ?? {};
     return this.db.messages.filter((m) => m.from !== nationId && m.channel !== 'world' && !m.channel.startsWith('region:') && this.canRead(n, m.channel) && m.id > (reads[m.channel] ?? 0)).length;
   }
-  messages(t: string | undefined, a: { channel: string; after?: number }) {
+  messages(t: Caller, a: { channel: string; after?: number }) {
     const u = this.requireUser(t);
     const n = this.requireNation(t);
     if (!this.canRead(n, a.channel)) fail('You cannot read that channel.');
@@ -500,7 +529,7 @@ export class Game {
     if (list.length) { this.db.reads[u.id] = { ...(this.db.reads[u.id] ?? {}), [a.channel]: list[list.length - 1].id }; }
     return list;
   }
-  send(t: string | undefined, a: { channel?: string; to?: number; body: string }) {
+  send(t: Caller, a: { channel?: string; to?: number; body: string }) {
     const n = this.requireNation(t);
     const body = String(a.body || '').trim().slice(0, 800);
     if (!body) fail('Write something first.');
@@ -519,7 +548,7 @@ export class Game {
   }
 
   // ---------------- coalitions ----------------
-  createCoalition(t: string | undefined, a: { name: string; color?: string }) {
+  createCoalition(t: Caller, a: { name: string; color?: string }) {
     const n = this.requireNation(t);
     if (this.db.coalitions.some((c) => c.members.includes(n.id))) fail('Leave your coalition first.');
     const name = String(a.name || '').trim();
@@ -530,7 +559,7 @@ export class Game {
     this.deps.save();
     return c;
   }
-  inviteToCoalition(t: string | undefined, a: { nation: number }) {
+  inviteToCoalition(t: Caller, a: { nation: number }) {
     const n = this.requireNation(t);
     const c = this.db.coalitions.find((x) => x.members.includes(n.id)) ?? fail('You are not in a coalition.');
     const other = this.nation(Number(a.nation));
@@ -540,7 +569,7 @@ export class Game {
     this.deps.save();
     return c;
   }
-  joinCoalition(t: string | undefined, a: { id: number }) {
+  joinCoalition(t: Caller, a: { id: number }) {
     const n = this.requireNation(t);
     const c = this.db.coalitions.find((x) => x.id === Number(a.id)) ?? fail('No such coalition.');
     if (!c!.invites.includes(n.id)) fail('You need an invitation.');
@@ -552,7 +581,7 @@ export class Game {
     this.deps.save();
     return c;
   }
-  leaveCoalition(t: string | undefined) {
+  leaveCoalition(t: Caller) {
     const n = this.requireNation(t);
     const c = this.db.coalitions.find((x) => x.members.includes(n.id));
     if (!c) return { ok: true };
@@ -562,7 +591,7 @@ export class Game {
     this.deps.save();
     return { ok: true };
   }
-  myInvites(t: string | undefined) {
+  myInvites(t: Caller) {
     const n = this.requireNation(t);
     return this.db.coalitions.filter((c) => c.invites.includes(n.id)).map((c) => ({ id: c.id, name: c.name }));
   }
@@ -587,7 +616,7 @@ export class Game {
   // RPC whitelist
   static readonly methods = ['signup', 'login', 'logout', 'me', 'world', 'nationPage', 'reports', 'chronicle', 'startSpots', 'found', 'myState', 'setOrders', 'setReady', 'setStanding',
     'resolveNow', 'setTickSchedule', 'channels', 'messages', 'send', 'createCoalition', 'inviteToCoalition', 'joinCoalition', 'leaveCoalition', 'myInvites'] as const;
-  async call(method: string, token: string | undefined, args: any) {
+  async call(method: string, token: Caller, args: any) {
     if (!(Game.methods as readonly string[]).includes(method)) fail('Unknown action.');
     this.maybeTick();
     return await (this as any)[method](token, args ?? {});

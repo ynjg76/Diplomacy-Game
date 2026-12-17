@@ -73,6 +73,7 @@ input, select, textarea {
 input:focus, select:focus, textarea:focus, .btn:focus-visible { outline: 2px solid var(--brass); outline-offset: 1px; }
 label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--ink-2); margin: 0.8rem 0 0.3rem; }
 .error { color: var(--oxblood); font-size: 0.9rem; margin-top: 0.6rem; }
+.notice { color: var(--ink-2); background: color-mix(in srgb, var(--brass) 12%, transparent); border-left: 3px solid var(--brass); padding: 0.5rem 0.7rem; font-size: 0.9rem; margin: 0.8rem 0 0; }
 
 /* deckled card */
 .card {

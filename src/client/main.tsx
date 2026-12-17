@@ -3,9 +3,9 @@ import { createRoot } from 'react-dom/client';
 import './styles.css';
 import { makeApi, rasterFor, type Api } from './api.ts';
 import type { GameMap } from '../shared/mapgen.ts';
-import { AppProvider, useRoute } from './state.tsx';
+import { AppProvider, useApp, useRoute } from './state.tsx';
 import { Landing } from './pages/Landing.tsx';
-import { Auth } from './pages/Auth.tsx';
+import { Auth, ChooseName, ResetPassword } from './pages/Auth.tsx';
 import { Found } from './pages/Found.tsx';
 import { Play } from './pages/Play.tsx';
 import { Chronicle, NationPage, Rules } from './pages/Info.tsx';
@@ -13,7 +13,11 @@ import { Compass } from './components/Art.tsx';
 
 function Router() {
   const [route] = useRoute();
+  const { me } = useApp();
   useEffect(() => { window.scrollTo(0, 0); }, [route]);
+  if (route.startsWith('/reset')) return <ResetPassword />;
+  // signed in through Supabase but no ruler's name yet: ask for it before anything that needs one
+  if (me?.needsName && (route.startsWith('/name') || route.startsWith('/play') || route.startsWith('/found') || route.startsWith('/login') || route.startsWith('/signup'))) return <ChooseName />;
   if (route.startsWith('/play')) return <Play />;
   if (route.startsWith('/login')) return <Auth mode="login" />;
   if (route.startsWith('/signup')) return <Auth mode="signup" />;
