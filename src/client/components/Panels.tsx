@@ -1,0 +1,216 @@
+import { useEffect, useState } from 'react';
+import { useApp, type MyState, type WorldView } from '../state.tsx';
+import { Flag, Icon } from './Art.tsx';
+import type { Order, Unit } from '../../shared/engine.ts';
+import type { DayReport, Standing } from '../../shared/game.ts';
+import { adjacentFor } from '../../shared/mapgen.ts';
+import { cultureById } from '../../shared/names.ts';
+
+const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+export function OrdersTab({ my, units, orders, selected, world, onSelect, onHoldAll, onClear, onStanding }: {
+  my: MyState; units: Unit[]; orders: Map<number, Order>; selected: number | null; world: WorldView;
+  onSelect: (r: number) => void; onHoldAll: () => void; onClear: (r: number) => void; onStanding: (s: Standing) => void;
+}) {
+  const { map } = useApp();
+  const n = my.nation!;
+  const standing = my.standing as Standing;
+  const name = (r: number) => map.regions[r].name;
+  const text = (o: Order | undefined) => {
+    if (!o) return 'No order yet (will hold)';
+    switch (o.kind) {
+      case 'hold': return 'Holds';
+      case 'move': return `Moves to ${name(o.to)}`;
+      case 'support': return o.to === undefined ? `Supports ${name(o.target)} holding` : `Supports ${name(o.target)} into ${name(o.to)}`;
+      case 'convoy': return `Convoys ${name(o.target)} to ${name(o.to)}`;
+    }
+  };
+  const sel = units.find((u) => u.region === selected);
+  const retreatOpts = sel ? map.regions[sel.region].adj.filter((r) => adjacentFor(map, sel.region, r, sel.type)) : [];
+  const freeHomes = n.home.filter((h) => world.owner[h] === n.id);
+  const balance = my.musterBalance ?? 0;
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+        <h3>Your units</h3>
+        <button className="btn small ghost" onClick={onHoldAll}>Hold all the rest</button>
+      </div>
+      {units.length === 0 && <p className="muted">You have no units on the board.</p>}
+      {units.map((u) => {
+        const o = orders.get(u.region);
+        return (
+          <div key={u.region} className={`unitrow ${selected === u.region ? 'on' : ''}`} onClick={() => onSelect(u.region)}>
+            <span className={`tick ${o ? 'done' : ''}`}>{o ? '✓' : ''}</span>
+            <Icon name={u.type} />
+            <span className="what">{cap(u.type)} in <b>{name(u.region)}</b><small>{text(o)}{o && <> · <a href="#" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClear(u.region); }}>clear</a></>}</small></span>
+          </div>
+        );
+      })}
+      {sel && (
+        <div className="card" style={{ marginTop: '0.8rem', padding: '0.8rem' }}>
+          <div className="eyebrow">If {name(sel.region)} is driven out</div>
+          <select style={{ marginTop: '0.4rem' }} value={String(standing.retreats?.[sel.region] ?? '')}
+            onChange={(e) => {
+              const v = e.target.value;
+              const retreats = { ...(standing.retreats || {}) };
+              if (v === '') delete retreats[sel.region]; else retreats[sel.region] = Number(v);
+              onStanding({ ...standing, retreats });
+            }}>
+            <option value="">Fall back toward home (default)</option>
+            <option value="-1">Disband the unit</option>
+            {retreatOpts.map((r) => <option key={r} value={r}>Retreat to {name(r)}</option>)}
+          </select>
+          <p className="muted" style={{ fontSize: '0.78rem', marginBottom: 0 }}>Retreats resolve in the same tick, so set them in advance.</p>
+        </div>
+      )}
+      <hr className="rule" />
+      <h3>Muster {world.daysToMuster === 0 ? 'is at today’s tick' : `in ${world.daysToMuster} day${world.daysToMuster === 1 ? '' : 's'}`}</h3>
+      <p style={{ fontSize: '0.9rem', margin: '0.2rem 0 0.6rem' }}>
+        {balance > 0 ? `You hold ${n.holdings} holdings and have ${n.units} units: you can raise ${balance} at free home holdings.`
+          : balance < 0 ? `You hold ${n.holdings} holdings but have ${n.units} units: ${-balance} will be disbanded, farthest from home first.`
+          : 'Your holdings and units are in balance.'}
+      </p>
+      {balance > 0 && (
+        <div>
+          <div className="eyebrow">Build queue</div>
+          {freeHomes.map((h) => {
+            const b = standing.builds?.find((x) => x.region === h);
+            return (
+              <div key={h} className="nationrow">
+                <span className="grow"><b>{name(h)}</b><small>{map.regions[h].coastal ? 'coastal' : 'inland'} home holding</small></span>
+                <select style={{ width: 120 }} value={b?.type ?? ''} onChange={(e) => {
+                  const builds = (standing.builds || []).filter((x) => x.region !== h);
+                  if (e.target.value) builds.push({ region: h, type: e.target.value as any });
+                  onStanding({ ...standing, builds });
+                }}>
+                  <option value="">Automatic</option>
+                  <option value="legion">Legion</option>
+                  {map.regions[h].coastal && <option value="fleet">Fleet</option>}
+                </select>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function NationsTab({ myId, onMessage, onLocate }: { myId: number; onMessage: (id: number) => void; onLocate: (r: number) => void }) {
+  const { api, world, refreshWorld, toast } = useApp();
+  const [invites, setInvites] = useState<{ id: number; name: string }[]>([]);
+  const [coName, setCoName] = useState('');
+  const [filter, setFilter] = useState('');
+  useEffect(() => { api.call<any>('myInvites').then(setInvites).catch(() => {}); }, [world?.day]);
+  if (!world) return null;
+  const mine = world.coalitions.find((c) => c.members.includes(myId));
+  const run = async (m: string, a: any, ok: string) => { try { await api.call(m, a); await refreshWorld(); setInvites(await api.call('myInvites')); toast(ok); } catch (e: any) { toast(e.message); } };
+  const list = world.nations.filter((n) => n.status === 'active' && n.name.toLowerCase().includes(filter.toLowerCase())).sort((a, b) => b.holdings - a.holdings);
+  return (
+    <div>
+      <h3>Coalition</h3>
+      {mine ? (
+        <div className="card" style={{ padding: '0.7rem' }}>
+          <b style={{ fontFamily: 'var(--serif)' }}>{mine.name}</b>
+          <div className="muted" style={{ fontSize: '0.85rem' }}>{mine.members.map((id) => world.nations.find((n) => n.id === id)?.name).join(', ')}</div>
+          <button className="btn small ghost" style={{ marginTop: '0.5rem' }} onClick={() => run('leaveCoalition', {}, 'You left the coalition. Everyone saw.')}>Leave publicly</button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: '0.4rem' }}>
+          <input placeholder="Name a new coalition" value={coName} onChange={(e) => setCoName(e.target.value)} />
+          <button className="btn small" onClick={() => run('createCoalition', { name: coName }, 'Coalition founded.')}>Found</button>
+        </div>
+      )}
+      {invites.map((i) => (
+        <div key={i.id} className="nationrow"><span className="grow">Invitation to <b>{i.name}</b></span><button className="btn small primary" onClick={() => run('joinCoalition', { id: i.id }, `You joined ${i.name}.`)}>Join</button></div>
+      ))}
+      <hr className="rule" />
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+        <h3>Nations of Veyra</h3>
+        <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 120, padding: '0.3rem 0.5rem' }} aria-label="Search nations" />
+      </div>
+      {list.map((n) => (
+        <div key={n.id} className="nationrow">
+          <Flag flag={n.flag} width={30} />
+          <span className="grow">
+            <b style={{ color: n.id === myId ? 'var(--brass-2)' : undefined }}><a href={`#/nation/${n.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>{n.name}</a></b>
+            <small>{n.holdings} holdings · {n.units} units · {cultureById(n.culture)?.name}{n.ownerName ? ` · ${n.ownerName}` : ''}</small>
+            <span style={{ display: 'flex', gap: 4, marginTop: 2 }}>
+              {n.bot && <span className="pill bot">computer</span>}
+              {!n.bot && world.day < n.protectedUntil && <span className="pill prot">protected</span>}
+              {n.coalition && <span className="pill">{world.coalitions.find((c) => c.id === n.coalition)?.name}</span>}
+            </span>
+          </span>
+          {n.id !== myId && (
+            <span style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+              <button className="btn small ghost" onClick={() => onMessage(n.id)}>Message</button>
+              {mine && !n.coalition && <button className="btn small ghost" onClick={() => run('inviteToCoalition', { nation: n.id }, `Invitation sent to ${n.name}.`)}>Invite</button>}
+            </span>
+          )}
+          <button className="btn small ghost" title="Show on map" onClick={() => n.home[0] !== undefined && onLocate(n.home[0])}><Icon name="globe" size={14} /></button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function HistoryTab({ myId, replay, onReplay }: { myId: number; replay: DayReport | null; onReplay: (r: DayReport | null) => void }) {
+  const { api, world, map } = useApp();
+  const [reports, setReports] = useState<DayReport[]>([]);
+  const [open, setOpen] = useState<number | null>(null);
+  useEffect(() => { api.call<DayReport[]>('reports', { from: 0 }).then((r) => { setReports(r.slice().reverse()); setOpen(r.length ? r[r.length - 1].day : null); }); }, [world?.day]);
+  if (!reports.length) return <p className="muted">No days have resolved yet. After the first tick, each day’s battle report appears here.</p>;
+  return (
+    <div>
+      {replay && <button className="btn small" style={{ marginBottom: '0.6rem' }} onClick={() => onReplay(null)}>Back to today</button>}
+      {reports.map((r) => {
+        const mine = r.results.filter((x) => x.nation === myId);
+        const lost = r.dislodged.filter((d) => d.unit.nation === myId);
+        return (
+          <div key={r.day} className="daycard">
+            <header onClick={() => setOpen(open === r.day ? null : r.day)}>
+              <span>Day {r.day}{r.muster ? ' · Muster' : ''}</span>
+              <span className="muted" style={{ fontWeight: 400, fontSize: '0.8rem' }}>{new Date(r.resolvedAt).toLocaleDateString()}</span>
+            </header>
+            {open === r.day && (
+              <>
+                <ul>{r.headlines.map((h, i) => <li key={i} style={{ fontFamily: 'var(--serif)' }}>{h}</li>)}</ul>
+                {mine.length > 0 && <>
+                  <div className="eyebrow" style={{ padding: '0 0.6rem' }}>Your orders</div>
+                  <ul>{mine.map((x, i) => <li key={i} className={x.success ? 'result-ok' : 'result-bad'}>{x.text}{x.success ? '' : ` (${x.note ?? 'failed'})`}</li>)}</ul>
+                </>}
+                {lost.length > 0 && <ul>{lost.map((d, i) => <li key={i} className="result-bad">Your {d.unit.type} in {map.regions[d.unit.region].name} was driven out{d.to !== null ? ` to ${map.regions[d.to].name}` : ' and disbanded'}.</li>)}</ul>}
+                <div style={{ padding: '0 0.6rem 0.6rem' }}><button className="btn small" onClick={() => onReplay(r)}>Replay on the map</button></div>
+              </>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+export function RegionTab({ region }: { region: number | null }) {
+  const { map, world } = useApp();
+  if (region === null || !world) return <p className="muted">Click any region on the map to read about it.</p>;
+  const r = map.regions[region];
+  const owner = world.nations.find((n) => n.id === world.owner[region]);
+  const unit = world.units.find((u) => u.region === region);
+  const un = unit ? world.nations.find((n) => n.id === unit.nation) : null;
+  return (
+    <div>
+      <div className="eyebrow">{r.type === 'sea' ? r.continent : `${r.continent}${r.culture ? ` · ${cultureById(r.culture).name} lands` : ''}`}</div>
+      <h2 style={{ marginTop: '0.3rem' }}>{r.name}</h2>
+      <p style={{ fontFamily: 'var(--serif)', fontStyle: 'italic' }}>{r.lore}</p>
+      <table style={{ width: '100%', fontSize: '0.9rem', borderCollapse: 'collapse' }}>
+        <tbody>
+          <tr><td className="muted">Terrain</td><td>{r.type === 'sea' ? (r.terrain === 'deep' ? 'Open sea' : 'Coastal waters') : cap(r.terrain)}{r.coastal ? ', coastal' : ''}</td></tr>
+          <tr><td className="muted">Holding</td><td>{r.holding ? 'Yes, it feeds one unit' : 'No'}</td></tr>
+          {r.type === 'land' && <tr><td className="muted">Owner</td><td>{owner ? <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Flag flag={owner.flag} width={20} />{owner.name}</span> : r.holding ? 'Free city' : 'Nobody'}</td></tr>}
+          <tr><td className="muted">Unit</td><td>{unit ? (unit.nation === 0 ? 'Free-city garrison (strength 1)' : `${cap(unit.type)} of ${un?.name}`) : 'None'}</td></tr>
+          <tr><td className="muted" style={{ verticalAlign: 'top' }}>Borders</td><td>{r.adj.map((a) => map.regions[a].name).join(', ')}</td></tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}

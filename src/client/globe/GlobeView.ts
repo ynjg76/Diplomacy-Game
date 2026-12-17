@@ -11,6 +11,7 @@ import { paintBase } from './paint.ts';
 export interface Arrow { kind: 'move' | 'support' | 'convoy' | 'hold'; from: number; to: number; via?: number; color: string; failed?: boolean; faint?: boolean }
 export interface NationColor { id: number; color: string }
 
+const baseCache = new Map<string, Uint8Array>();
 const S = 64; // state texture side: 4096 regions max
 
 const vert = /* glsl */ `
@@ -24,15 +25,16 @@ const vert = /* glsl */ `
   }`;
 const frag = /* glsl */ `
   precision highp float;
+  out highp vec4 fragColor;
   uniform sampler2D uId; uniform sampler2D uBase; uniform sampler2D uState; uniform sampler2D uHi; uniform sampler2D uInfo;
   uniform vec2 uTexel; uniform vec3 uSun; uniform float uFlat; uniform float uTime; uniform float uDetail; uniform float uAnyHi;
   varying vec2 vUv; varying vec3 vNormalW; varying vec3 vPosW;
-  int rid(vec2 uv) { vec4 c = texture2D(uId, uv); return int(c.r * 255.0 + 0.5) + int(c.g * 255.0 + 0.5) * 256; }
+  int rid(vec2 uv) { vec4 c = texture(uId, uv); return int(c.r * 255.0 + 0.5) + int(c.g * 255.0 + 0.5) * 256; }
   vec4 fetch(sampler2D t, int id) { return texelFetch(t, ivec2(id - (id / ${S}) * ${S}, id / ${S}), 0); }
   void main() {
     vec2 uv = vec2(vUv.x, 1.0 - vUv.y);
     int id = rid(uv);
-    vec3 base = texture2D(uBase, uv).rgb;
+    vec3 base = texture(uBase, uv).rgb;
     vec4 st = fetch(uState, id);
     vec4 hi = fetch(uHi, id);
     vec4 info = fetch(uInfo, id);
@@ -50,7 +52,7 @@ const frag = /* glsl */ `
         vec4 ij = fetch(uInfo, j);
         float bothLand = step(0.5, info.r) * step(0.5, ij.r) * step(info.r, 0.6) * step(ij.r, 0.6);
         float bothSea = step(info.r, 0.1) * step(ij.r, 0.1);
-        edge = max(edge, bothLand > 0.5 ? 0.42 : bothSea > 0.5 ? 0.12 * uDetail : 0.0);
+        edge = max(edge, bothLand > 0.5 ? (0.22 + 0.2 * uDetail) : bothSea > 0.5 ? 0.12 * uDetail : 0.0);
         vec4 sj = fetch(uState, j);
         if ((st.a > 0.0 || sj.a > 0.0) && distance(st.rgb * st.a, sj.rgb * sj.a) > 0.01 && info.r > 0.4 && ij.r > 0.4) {
           nation = 1.0; nationCol = st.a > 0.0 ? st.rgb : sj.rgb;
@@ -73,7 +75,7 @@ const frag = /* glsl */ `
       col *= mix(0.5, 1.06, l);
       col += vec3(0.05, 0.035, 0.0) * smoothstep(0.2, 1.0, d);
     }
-    gl_FragColor = vec4(col, 1.0);
+    fragColor = vec4(col, 1.0);
   }`;
 
 const atmoVert = /* glsl */ `
@@ -103,7 +105,7 @@ export class GlobeView {
   private hiTex: THREE.DataTexture;
   private mat: THREE.ShaderMaterial;
   private raf = 0;
-  private clock = new THREE.Clock();
+  private t0 = performance.now();
   private units: Unit[] = [];
   private colors = new Map<number, string>();
   private arrows: Arrow[] = [];
@@ -135,14 +137,16 @@ export class GlobeView {
     el.appendChild(this.labels);
 
     this.camera = new THREE.PerspectiveCamera(32, 1, 0.01, 100);
-    this.camera.position.set(0, 0.9, 3.6);
+    this.camera.position.set(0, 1.0, 4.1);
 
     // textures
     const idData = new Uint8Array(W * H * 4);
     for (let i = 0; i < W * H; i++) { idData[i * 4] = raster[i] & 255; idData[i * 4 + 1] = raster[i] >> 8; idData[i * 4 + 3] = 255; }
     const idTex = new THREE.DataTexture(idData, W, H, THREE.RGBAFormat);
     idTex.magFilter = idTex.minFilter = THREE.NearestFilter; idTex.wrapS = THREE.RepeatWrapping; idTex.needsUpdate = true;
-    const baseTex = new THREE.DataTexture(paintBase(map, raster, W, H), W, H, THREE.RGBAFormat);
+    let baseData = baseCache.get(map.version);
+    if (!baseData) { baseData = paintBase(map, raster, W, H); baseCache.set(map.version, baseData); }
+    const baseTex = new THREE.DataTexture(baseData, W, H, THREE.RGBAFormat);
     baseTex.magFilter = THREE.LinearFilter; baseTex.minFilter = THREE.LinearMipmapLinearFilter; baseTex.generateMipmaps = true;
     baseTex.wrapS = THREE.RepeatWrapping; baseTex.anisotropy = 8; baseTex.needsUpdate = true;
     const info = new Uint8Array(S * S * 4);
@@ -173,7 +177,7 @@ export class GlobeView {
     this.controls.enablePan = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
-    this.controls.minDistance = 1.25;
+    this.controls.minDistance = 1.45;
     this.controls.maxDistance = 6;
     this.controls.rotateSpeed = 0.5;
     this.controls.autoRotate = !!opts.autoRotate;
@@ -252,7 +256,7 @@ export class GlobeView {
       this.controls.enableRotate = true; this.controls.enablePan = false;
       this.controls.mouseButtons = { LEFT: THREE.MOUSE.ROTATE, MIDDLE: THREE.MOUSE.DOLLY, RIGHT: THREE.MOUSE.ROTATE };
       this.controls.touches = { ONE: THREE.TOUCH.ROTATE, TWO: THREE.TOUCH.DOLLY_ROTATE };
-      this.controls.minDistance = 1.25; this.controls.maxDistance = 6;
+      this.controls.minDistance = 1.45; this.controls.maxDistance = 6;
       this.controls.target.set(0, 0, 0); this.camera.position.set(0, 0.9, 3.4);
     }
     this.controls.update();
@@ -320,26 +324,56 @@ export class GlobeView {
       this.markerGroup.add(m);
     }
   }
+  private spriteCache = new Map<string, THREE.SpriteMaterial>();
+  private tokenMat(kind: 'legion' | 'fleet' | 'garrison', color: string) {
+    const k = kind + color;
+    const hit = this.spriteCache.get(k);
+    if (hit) return hit;
+    const c = document.createElement('canvas');
+    c.width = c.height = 96;
+    const x = c.getContext('2d')!;
+    x.lineJoin = 'round'; x.lineCap = 'round';
+    const ink = '#2b2420', paper = '#efe6d2';
+    // soft drop shadow so tokens sit on the map
+    x.fillStyle = 'rgba(43,36,32,0.28)';
+    x.beginPath(); x.ellipse(48, 86, 22, 6, 0, 0, Math.PI * 2); x.fill();
+    if (kind === 'legion') {
+      x.beginPath();
+      x.moveTo(48, 8); x.lineTo(78, 18); x.lineTo(78, 44); x.bezierCurveTo(78, 64, 64, 76, 48, 84); x.bezierCurveTo(32, 76, 18, 64, 18, 44); x.lineTo(18, 18); x.closePath();
+      x.fillStyle = color; x.fill(); x.lineWidth = 5; x.strokeStyle = ink; x.stroke();
+      x.strokeStyle = paper; x.lineWidth = 6;
+      x.beginPath(); x.moveTo(48, 22); x.lineTo(48, 66); x.moveTo(32, 38); x.lineTo(64, 38); x.stroke();
+    } else if (kind === 'fleet') {
+      x.beginPath(); x.arc(48, 46, 34, 0, Math.PI * 2); x.fillStyle = color; x.fill(); x.lineWidth = 5; x.strokeStyle = ink; x.stroke();
+      x.fillStyle = paper; x.strokeStyle = ink; x.lineWidth = 2.5;
+      x.beginPath(); x.moveTo(26, 52); x.lineTo(70, 52); x.lineTo(62, 64); x.lineTo(34, 64); x.closePath(); x.fill(); x.stroke();
+      x.beginPath(); x.moveTo(48, 50); x.lineTo(48, 22); x.lineTo(64, 46); x.closePath(); x.fill(); x.stroke();
+      x.beginPath(); x.moveTo(45, 26); x.lineTo(32, 46); x.lineTo(45, 46); x.closePath(); x.fill(); x.stroke();
+    } else {
+      x.fillStyle = color; x.strokeStyle = ink; x.lineWidth = 4;
+      x.beginPath(); x.moveTo(28, 82); x.lineTo(30, 30); x.lineTo(26, 30); x.lineTo(26, 16); x.lineTo(36, 16); x.lineTo(36, 22); x.lineTo(44, 22); x.lineTo(44, 16); x.lineTo(52, 16); x.lineTo(52, 22); x.lineTo(60, 22); x.lineTo(60, 16); x.lineTo(70, 16); x.lineTo(70, 30); x.lineTo(66, 30); x.lineTo(68, 82); x.closePath();
+      x.fill(); x.stroke();
+      x.fillStyle = ink; x.fillRect(43, 60, 10, 22);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.NoColorSpace;
+    tex.anisotropy = 4;
+    const m = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+    this.spriteCache.set(k, m);
+    return m;
+  }
   private buildUnits() {
     this.unitGroup.clear();
     for (const u of this.units) {
-      const g = new THREE.Group();
-      g.userData.unit = u;
-      const col = u.nation === 0 ? '#9b927f' : this.colors.get(u.nation) || '#777';
-      if (u.nation === 0) {
-        g.add(new THREE.Mesh(this.geo.tower, this.matFor(col)));
-      } else if (u.type === 'legion') {
-        g.add(new THREE.Mesh(this.geo.legion, this.matFor(col)));
-        g.add(new THREE.Mesh(this.geo.legionTop, this.matFor('#2b2420')));
-      } else {
-        g.add(new THREE.Mesh(this.geo.hull, this.matFor(col)));
-        g.add(new THREE.Mesh(this.geo.sail, this.matFor('#efe6d2', 'flat')));
-      }
-      this.orient(g, this.pos(u.region, 0.002));
-      if (this.flat) g.rotateX(0);
-      this.unitGroup.add(g);
+      const kind = u.nation === 0 ? 'garrison' : u.type;
+      const col = u.nation === 0 ? '#a99f8a' : this.colors.get(u.nation) || '#777';
+      const sp = new THREE.Sprite(this.tokenMat(kind, col));
+      sp.center.set(0.5, 0.1);
+      sp.userData.unit = u;
+      sp.renderOrder = 2;
+      sp.position.copy(this.pos(u.region, 0.002));
+      this.unitGroup.add(sp);
     }
-    if (this.flat) this.unitGroup.children.forEach((c) => c.scale.setScalar(1.25));
   }
   private buildArrows() {
     this.arrowGroup.clear();
@@ -454,7 +488,7 @@ export class GlobeView {
   }
   private loop = () => {
     this.raf = requestAnimationFrame(this.loop);
-    const t = this.clock.getElapsedTime();
+    const t = (performance.now() - this.t0) / 1000;
     this.mat.uniforms.uTime.value = t;
     // slow sun drift for the day-night terminator
     const a = t * 0.02 + 0.8;
@@ -479,7 +513,7 @@ export class GlobeView {
         const u = g.userData.unit as Unit;
         const from = this.anim.from.get(u);
         const to = this.pos(u.region, 0.002);
-        if (from) this.orient(g, this.arcPoint(from, to, e, from.distanceTo(to) > 0.001 ? 0.02 : 0));
+        if (from) g.position.copy(this.arcPoint(from, to, e, from.distanceTo(to) > 0.001 ? 0.02 : 0));
         g.visible = k > 0.85 || !!from;
       }
       if (k >= 1) this.anim = null;
@@ -488,8 +522,9 @@ export class GlobeView {
     const dist = this.flat ? this.camera.position.z : this.camera.position.length();
     this.mat.uniforms.uDetail.value = dist < 2.2 ? 1 : 0;
     // keep tokens readable at any zoom
-    const s = this.flat ? Math.max(0.5, Math.min(2.2, dist / 1.4)) : Math.max(0.6, Math.min(2.4, (dist - 1) / 1.1));
-    this.unitGroup.children.forEach((c) => c.scale.setScalar(s));
+    const s = this.flat ? Math.max(0.45, Math.min(1.3, dist / 2.2)) : Math.max(0.55, Math.min(1.2, (dist - 1) * 0.6));
+    const tok = (this.flat ? 0.05 : 0.042) * s;
+    this.unitGroup.children.forEach((c) => c.scale.set(tok, tok, 1));
     this.markerGroup.children.forEach((c) => c.scale.setScalar(s));
     this.controls.rotateSpeed = this.flat ? 0.5 : Math.max(0.08, Math.min(0.6, (dist - 1) * 0.35));
     this.renderer.render(this.scene, this.camera);

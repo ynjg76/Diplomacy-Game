@@ -1,12 +1,17 @@
 {
   "name": "oathbound",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Oathbound: a persistent-world diplomacy strategy game on the invented planet Veyra",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "concurrently -k -n server,web -c yellow,cyan \"npm:dev:server\" \"npm:dev:web\"",
+    "dev:server": "tsx watch --clear-screen=false src/server/index.ts",
+    "dev:web": "vite",
+    "build": "vite build",
+    "build:demo": "VITE_DEMO=1 vite build",
+    "start": "NODE_ENV=production tsx src/server/index.ts",
+    "test": "vitest run",
+    "typecheck": "tsc -p ."
   },
-  "keywords": [],
   "author": "",
   "license": "ISC",
   "dependencies": {
@@ -35,5 +40,9 @@
     "vite": "^8.4.4",
     "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=20"
   }
 }

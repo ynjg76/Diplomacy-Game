@@ -1,0 +1,49 @@
+import { StrictMode, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import './styles.css';
+import { makeApi, rasterFor, type Api } from './api.ts';
+import type { GameMap } from '../shared/mapgen.ts';
+import { AppProvider, useRoute } from './state.tsx';
+import { Landing } from './pages/Landing.tsx';
+import { Auth } from './pages/Auth.tsx';
+import { Found } from './pages/Found.tsx';
+import { Play } from './pages/Play.tsx';
+import { Chronicle, NationPage, Rules } from './pages/Info.tsx';
+import { Compass } from './components/Art.tsx';
+
+function Router() {
+  const [route] = useRoute();
+  useEffect(() => { window.scrollTo(0, 0); }, [route]);
+  if (route.startsWith('/play')) return <Play />;
+  if (route.startsWith('/login')) return <Auth mode="login" />;
+  if (route.startsWith('/signup')) return <Auth mode="signup" />;
+  if (route.startsWith('/found')) return <Found />;
+  if (route.startsWith('/chronicle')) return <Chronicle />;
+  if (route.startsWith('/rules')) return <Rules />;
+  if (route.startsWith('/nation/')) return <NationPage id={Number(route.split('/')[2])} />;
+  return <Landing />;
+}
+
+function Boot() {
+  const [s, setS] = useState<{ api: Api; map: GameMap } | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    (async () => {
+      const api = await makeApi();
+      await new Promise((r) => setTimeout(r, 30)); // let the loader paint
+      const map = await api.loadMap();
+      rasterFor(map);
+      setS({ api, map });
+    })().catch((e) => setErr(String(e?.message || e)));
+  }, []);
+  if (!s) return (
+    <div className="loader"><div>
+      <Compass className="compass" />
+      <p className="smallcaps" style={{ fontSize: '1.2rem' }}>{err ? 'The map could not be drawn' : 'Drawing the coasts of Veyra…'}</p>
+      {err && <p className="error">{err}</p>}
+    </div></div>
+  );
+  return <AppProvider api={s.api} map={s.map}><Router /></AppProvider>;
+}
+
+createRoot(document.getElementById('root')!).render(<StrictMode><Boot /></StrictMode>);
