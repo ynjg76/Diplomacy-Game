@@ -1,7 +1,7 @@
 {
   "name": "oathbound",
   "version": "1.0.0",
-  "description": "Oathbound: a persistent-world diplomacy strategy game on the invented planet Veyra",
+  "description": "Dominion: a persistent-world diplomacy strategy game on the invented planet Veyra",
   "scripts": {
     "dev": "concurrently -k -n server,web -c yellow,cyan \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "tsx watch --clear-screen=false src/server/index.ts",

@@ -1,10 +1,10 @@
-# Oathbound
+# Dominion
 
 A browser strategy game of negotiation and simultaneous orders, set on **Veyra**, an invented planet you can spin in 3D.
 Everyone plays in **one persistent shared world**. Players found a nation, talk with their neighbours, write secret orders,
 and once a day every order on the planet resolves at the same moment. No dice.
 
-This is a working prototype of the plan in the project's plan doc. "Oathbound" and "Veyra" are placeholder names.
+This is a working prototype of the plan in the project's plan doc. The game is called Dominion (renamed from the working title Oathbound; the database schema and Supabase project keep the old name). "Veyra" is a placeholder world name.
 
 ## Run it locally
 

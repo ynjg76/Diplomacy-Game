@@ -146,7 +146,7 @@ export function Landing() {
       </section>
 
       <footer className="footer">
-        <span>Oathbound prototype. An original world with placeholder names.</span>
+        <span>Dominion prototype. An original world with placeholder names.</span>
         <span className="grow" />
         <a href="#/manual">Game Manual</a>
         <a href="#/chronicle">Chronicle</a>

@@ -1,4 +1,4 @@
-// Oathbound server: one Express app that serves the game API, the map and the built client,
+// Dominion server: one Express app that serves the game API, the map and the built client,
 // and runs the daily tick.
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -134,6 +134,6 @@ process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 
 app.listen(PORT, () => {
-  console.log(`Oathbound server on http://localhost:${PORT}`);
+  console.log(`Dominion server on http://localhost:${PORT}`);
   console.log(`Day ${db.world.day}. Next tick ${new Date(db.world.nextTickAt).toISOString()}`);
 });
