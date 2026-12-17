@@ -13,7 +13,6 @@ export function Chronicle() {
     <>
       <TopNav />
       <div className="page">
-        <div className="ornament smallcaps">the veyran chronicle</div>
         <h1 style={{ textAlign: 'center', margin: '0.6rem 0 0.2rem' }}>News of the World</h1>
         <p className="muted" style={{ textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>Printed after every tick. Day {world?.day ?? '…'} is being written now.</p>
         <hr className="rule" />
@@ -105,7 +104,6 @@ export function Rules() {
     <>
       <TopNav />
       <div className="page rules" style={{ maxWidth: 820 }}>
-        <div className="ornament smallcaps">the rules of veyra</div>
         <h1 style={{ marginTop: '0.6rem' }}>How a day works</h1>
         <p>Veyra is one shared world. Every nation writes its orders in secret during the day. At the tick, every order on the planet resolves at the same moment. Nothing is random: a move succeeds only when it has more strength behind it than anything opposing it.</p>
         <div className="figure">
@@ -142,9 +140,9 @@ export function Rules() {
         <h2>Controls</h2>
         <table>
           <tbody>
-            <tr><th>Click a unit</th><td>Select it. Legal moves glow. Click a glowing region to move.</td></tr>
+            <tr><th>Click a unit</th><td>Select it. Legal moves glow, and an arrow previews the move under your cursor. Click a glowing region to move.</td></tr>
             <tr><th>Drag a unit</th><td>Move it onto a neighbour in one gesture.</td></tr>
-            <tr><th>Radial menu</th><td>Hold, Move, Support, Convoy. For support, click the unit you help, then where it goes (its own region means support it holding).</td></tr>
+            <tr><th>Order bar</th><td>Appears at the bottom of the map when a unit is selected: Hold, Move, Support, Convoy. Support and convoy take two clicks: first the unit you help or carry, then where it goes (click the helped unit again to support it holding). After each order the next unit without one is selected for you.</td></tr>
             <tr><th>Keys</th><td>H M S C pick the order · Tab next unit · Z undo · Esc cancel · F flat map · Space seal your orders</td></tr>
           </tbody>
         </table>
