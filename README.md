@@ -70,7 +70,7 @@ browser (GitHub Pages)  ──sign-in──▶  Supabase Auth
 
 1. GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 2. Supabase: **Authentication → URL Configuration**: set **Site URL** to the Pages address
-   (e.g. `https://ynjg76.github.io/Diplomacy-Game/`) and add it under **Redirect URLs**.
+   (e.g. `https://ynjg76.github.io/diplomacy/`) and add it under **Redirect URLs**.
    Confirmation, password-reset and Google/Discord links return there.
 3. Optional, so function changes deploy automatically: create a token at supabase.com → Account →
    Access Tokens and add it as repository secret `SUPABASE_ACCESS_TOKEN`.
