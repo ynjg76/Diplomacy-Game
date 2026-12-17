@@ -469,3 +469,5 @@ label { display: block; font-size: 0.86rem; font-weight: 600; color: var(--ink-2
   .cultures { grid-template-columns: 1fr; }
 }
 .globe-fallback { display: grid; place-items: center; padding: 2rem; text-align: center; color: var(--ink-2); }
+.globe-fallback p { max-width: 30em; margin: 0; }
+.hero-globe .globe-fallback { right: 12vw; }
