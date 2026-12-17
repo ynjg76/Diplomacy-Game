@@ -5,6 +5,12 @@ import { Game, newDb, type Db } from '../shared/game.ts';
 import { primeRaster, type Api } from './api.ts';
 
 const KEY = 'oathbound-demo-world';
+const mem = new Map<string, string>();
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k); } catch { return mem.get(k) ?? null; } },
+  set: (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { mem.set(k, v); } },
+  del: (k: string) => { try { localStorage.removeItem(k); } catch { mem.delete(k); } },
+};
 const TOKEN = 'oathbound-demo-token';
 
 async function pbkdf2(password: string, salt: Uint8Array) {
@@ -25,7 +31,7 @@ export class LocalApi implements Api {
     primeRaster(map, raster);
     this.map = map;
     let db: Db;
-    const saved = localStorage.getItem(KEY);
+    const saved = store.get(KEY);
     let fresh = false;
     if (saved) db = JSON.parse(saved);
     else { db = newDb(map, Date.now(), { openTick: true }); fresh = true; }
@@ -35,7 +41,7 @@ export class LocalApi implements Api {
       token: () => hex(crypto.getRandomValues(new Uint8Array(18))),
       hash: async (p) => { const s = crypto.getRandomValues(new Uint8Array(16)); return `pbkdf2$${hex(s)}$${hex(await pbkdf2(p, s))}`; },
       verify: async (p, h) => { const [, s, d] = h.split('$'); return hex(await pbkdf2(p, unhex(s))) === d; },
-      save: () => { clearTimeout(t); t = setTimeout(() => { try { localStorage.setItem(KEY, JSON.stringify(db)); } catch { /* full */ } }, 200); },
+      save: () => { clearTimeout(t); t = setTimeout(() => { store.set(KEY, JSON.stringify(db)); }, 200); },
     });
     if (fresh) this.game.seedBots(16);
     setInterval(() => this.game!.maybeTick(), 5000);
@@ -44,11 +50,11 @@ export class LocalApi implements Api {
   async loadMap() { this.init(); return this.map!; }
   async call<T>(method: string, args?: any): Promise<T> {
     const g = this.init();
-    const token = localStorage.getItem(TOKEN) ?? undefined;
+    const token = store.get(TOKEN) ?? undefined;
     const out = await g.call(method, token, args);
-    if ((method === 'login' || method === 'signup') && out?.token) { localStorage.setItem(TOKEN, out.token); return { me: out.me } as T; }
-    if (method === 'logout') localStorage.removeItem(TOKEN);
+    if ((method === 'login' || method === 'signup') && out?.token) { store.set(TOKEN, out.token); return { me: out.me } as T; }
+    if (method === 'logout') store.del(TOKEN);
     return JSON.parse(JSON.stringify(out ?? null)) as T;
   }
-  reset() { localStorage.removeItem(KEY); localStorage.removeItem(TOKEN); location.reload(); }
+  reset() { store.del(KEY); store.del(TOKEN); location.reload(); }
 }

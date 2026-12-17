@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useApp, useNow, fmtCountdown, go, type MyState } from '../state.tsx';
+import { useApp, useNow, fmtCountdown, go, prefs, type MyState } from '../state.tsx';
 import { GlobeHost } from '../components/GlobeHost.tsx';
 import { Flag, Icon, Seal } from '../components/Art.tsx';
 import { Chat } from '../components/Chat.tsx';
@@ -23,9 +23,9 @@ export function Play() {
   const [mode, setMode] = useState<Mode>(null);
   const [helper, setHelper] = useState<number | null>(null); // unit being supported / convoyed
   const [region, setRegion] = useState<number | null>(null);
-  const [left, setLeft] = useState<string>(() => localStorage.getItem('ob-left') || 'orders');
-  const [leftOpen, setLeftOpen] = useState(() => localStorage.getItem('ob-left-open') !== '0');
-  const [rightOpen, setRightOpen] = useState(() => localStorage.getItem('ob-right-open') !== '0');
+  const [left, setLeft] = useState<string>(() => prefs.get('ob-left') || 'orders');
+  const [leftOpen, setLeftOpen] = useState(() => prefs.get('ob-left-open') !== '0');
+  const [rightOpen, setRightOpen] = useState(() => prefs.get('ob-right-open') !== '0');
   const [flat, setFlat] = useState(false);
   const [hover, setHover] = useState<{ r: number; x: number; y: number } | null>(null);
   const [menu, setMenu] = useState(false);
@@ -35,7 +35,7 @@ export function Play() {
   const saveTimer = useRef<any>(null);
   const loaded = useRef(false);
 
-  useEffect(() => { localStorage.setItem('ob-left', left); localStorage.setItem('ob-left-open', leftOpen ? '1' : '0'); localStorage.setItem('ob-right-open', rightOpen ? '1' : '0'); }, [left, leftOpen, rightOpen]);
+  useEffect(() => { prefs.set('ob-left', left); prefs.set('ob-left-open', leftOpen ? '1' : '0'); prefs.set('ob-right-open', rightOpen ? '1' : '0'); }, [left, leftOpen, rightOpen]);
 
   const loadMine = useCallback(async () => {
     const s = await api.call<MyState | null>('myState');
