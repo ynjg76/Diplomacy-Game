@@ -1,14 +1,22 @@
+import { useEffect, useState } from 'react';
 import { useApp, go } from '../state.tsx';
 import { Seal } from './Art.tsx';
 
 export function TopNav() {
   const { me, api, refreshMe } = useApp();
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 8);
+    on();
+    window.addEventListener('scroll', on, { passive: true });
+    return () => window.removeEventListener('scroll', on);
+  }, []);
   return (
-    <header className="topnav">
+    <header className={`topnav ${scrolled ? 'scrolled' : ''}`}>
       <a className="brand" href="#/"><Seal size={30} /> Oathbound</a>
       <nav>
-        <a href="#/chronicle">Chronicle</a>
-        <a href="#/rules">How to play</a>
+        <a className="navlink" href="#/chronicle">Chronicle</a>
+        <a className="navlink" href="#/rules">How to play</a>
         {me ? (
           <>
             <a href="#/play">{me.nationId ? 'Your nation' : 'Found a nation'}</a>

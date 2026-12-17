@@ -35,15 +35,15 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
 export function Compass({ className }: { className?: string }) {
   return (
     <svg className={className} viewBox="0 0 100 100" aria-hidden>
-      <g fill="none" stroke="#2b2420" strokeWidth="0.8">
+      <g fill="none" stroke="#16202b" strokeWidth="0.8">
         <circle cx="50" cy="50" r="44" /><circle cx="50" cy="50" r="40" strokeDasharray="1 2.2" /><circle cx="50" cy="50" r="18" />
       </g>
-      <g stroke="#2b2420" strokeWidth="0.7">
-        <path d="M50 6L56 44 50 50 44 44z" fill="#2b2420" /><path d="M50 94L56 56 50 50 44 56z" fill="#efe6d2" />
-        <path d="M94 50L56 56 50 50 56 44z" fill="#efe6d2" /><path d="M6 50L44 56 50 50 44 44z" fill="#2b2420" />
-        <path d="M78 22L54 46 50 50z M22 78L46 54 50 50z M22 22L46 46 50 50z M78 78L54 54 50 50z" fill="#b08a3e" />
+      <g stroke="#16202b" strokeWidth="0.7">
+        <path d="M50 6L56 44 50 50 44 44z" fill="#16202b" /><path d="M50 94L56 56 50 50 44 56z" fill="#ffffff" />
+        <path d="M94 50L56 56 50 50 56 44z" fill="#ffffff" /><path d="M6 50L44 56 50 50 44 44z" fill="#16202b" />
+        <path d="M78 22L54 46 50 50z M22 78L46 54 50 50z M22 22L46 46 50 50z M78 78L54 54 50 50z" fill="#c2933a" />
       </g>
-      <text x="50" y="4.5" textAnchor="middle" fontFamily="Fraunces Variable, Georgia, serif" fontSize="7" fontWeight="700" fill="#2b2420">N</text>
+      <text x="50" y="4.5" textAnchor="middle" fontFamily="Fraunces Variable, Georgia, serif" fontSize="7" fontWeight="700" fill="#16202b">N</text>
     </svg>
   );
 }
@@ -93,8 +93,8 @@ export function Flag({ flag, width = 36, className }: { flag: FlagSpec; width?: 
       {div}
       {charge && (strokeOnly
         ? <path d={charge} fill={f.charge === 'sun' || f.charge === 'key' ? f.chargeColor : 'none'} stroke={f.chargeColor} strokeWidth="2.2" strokeLinecap="round" />
-        : <path d={charge} fill={f.chargeColor} stroke="#2b2420" strokeWidth="0.6" />)}
-      <rect x="0.5" y="0.5" width="59" height="39" fill="none" stroke="#2b2420" strokeWidth="1" />
+        : <path d={charge} fill={f.chargeColor} stroke="#16202b" strokeWidth="0.6" />)}
+      <rect x="0.5" y="0.5" width="59" height="39" fill="none" stroke="#16202b" strokeWidth="1" />
     </svg>
   );
 }

@@ -166,7 +166,7 @@ export class GlobeView {
     this.plane = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), this.mat);
     this.plane.visible = false;
     this.atmo = new THREE.Mesh(new THREE.SphereGeometry(1.06, 64, 32), new THREE.ShaderMaterial({
-      vertexShader: atmoVert, fragmentShader: atmoFrag, uniforms: { uColor: { value: new THREE.Color('#e8d6a8') } },
+      vertexShader: atmoVert, fragmentShader: atmoFrag, uniforms: { uColor: { value: new THREE.Color('#a9c9e2') } },
       transparent: true, side: THREE.BackSide, depthWrite: false,
     }));
     this.scene.add(this.globe, this.plane, this.atmo, this.unitGroup, this.arrowGroup, this.markerGroup);

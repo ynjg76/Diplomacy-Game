@@ -10,7 +10,7 @@ import type { DayReport } from '../../shared/game.ts';
 import { moveTargets, supportReach, convoyTargets, describeOrder } from '../../shared/rules.ts';
 
 type Mode = 'move' | 'support' | 'convoy' | null;
-const INK = '#2b2420';
+const INK = '#16202b';
 
 export function Play() {
   const { api, map, me, world, refreshWorld, refreshMe, toast } = useApp();
@@ -244,7 +244,7 @@ export function Play() {
         <button className={`ready ${my.ready ? 'on' : ''}`} onClick={toggleReady} title="Space">
           <span className="seal">{my.ready && <Icon name="seal" size={14} />}</span>{my.ready ? 'Orders sealed' : missing ? `${missing} without orders` : 'Seal my orders'}
         </button>
-        <button className="btn small ghost" onClick={() => setMenu(!menu)} aria-label="Settings"><Icon name="gear" /></button>
+        <button className="btn small ghost" style={{ width: 36, height: 36, padding: 0, borderRadius: '50%' }} onClick={() => setMenu(!menu)} aria-label="Settings"><Icon name="gear" /></button>
         {menu && (
           <div className="menu"><div className="card">
             <div className="eyebrow">Signed in as {me?.username}{me?.isAdmin ? ' · admin' : ''}</div>
@@ -331,7 +331,7 @@ export function Play() {
           <svg width="16" height="16"><circle cx="8" cy="8" r="5" fill="none" stroke={INK} strokeWidth="1.6" /></svg><span>Holding</span>
           <Icon name="legion" size={16} /><span>Legion</span>
           <Icon name="fleet" size={16} /><span>Fleet</span>
-          <svg width="16" height="16"><path d="M5 14V6l3-2 3 2v8z" fill="#9b927f" stroke={INK} /></svg><span>Free city</span>
+          <svg width="16" height="16"><path d="M5 14V6l3-2 3 2v8z" fill="#b9c2ca" stroke={INK} /></svg><span>Free city</span>
         </div>
       </main>
 
@@ -350,8 +350,12 @@ export function Play() {
           <button className={`btn small ${mPanel === 'left' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('left'); setLeftOpen(true); }}>Orders</button>
           <button className={`btn small ${mPanel === 'right' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('right'); setRightOpen(true); }}>Chat{my.unread ? ` (${my.unread})` : ''}</button>
         </span>
-        <span className="muted hide-sm" style={{ fontSize: '0.8rem' }}>
-          <span className="kbd">Tab</span> next unit · <span className="kbd">H</span><span className="kbd">M</span><span className="kbd">S</span><span className="kbd">C</span> orders · <span className="kbd">Z</span> undo · <span className="kbd">F</span> flat map · <span className="kbd">Space</span> seal
+        <span className="muted hide-sm hints" style={{ fontSize: '0.8rem' }}>
+          <span><span className="kbd">Tab</span> next unit</span>
+          <span><span className="kbd">H</span><span className="kbd">M</span><span className="kbd">S</span><span className="kbd">C</span> orders</span>
+          <span><span className="kbd">Z</span> undo</span>
+          <span><span className="kbd">F</span> flat map</span>
+          <span><span className="kbd">Space</span> seal</span>
         </span>
       </footer>
     </div>
