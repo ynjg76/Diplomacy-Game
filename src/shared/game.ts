@@ -77,7 +77,7 @@ export function newDb(map: GameMap, now: number, settings?: Partial<Db['settings
     version: 1, mapSeed: map.seed, users: [], sessions: {},
     world: { day: 1, nextTickAt: 0, units, owner, nations: [], nextNationId: 1 },
     orders: {}, ready: {}, standing: {}, reports: [], messages: [], nextMessageId: 1, coalitions: [], nextCoalitionId: 1, reads: {},
-    settings: { tickHourUtc: 20, tickMinuteUtc: 0, tickEveryMinutes: 0, openTick: true, ...settings },
+    settings: { tickHourUtc: 20, tickMinuteUtc: 0, tickEveryMinutes: 0, openTick: false, ...settings },
   };
   db.world.nextTickAt = nextTick(db.settings, now);
   return db;
