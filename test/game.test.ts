@@ -76,6 +76,7 @@ describe('game service', () => {
 
   it('musters new units every 7th day and makes silent players dormant', async () => {
     const { g, db } = makeGame();
+    db.settings.autoResolve = false; // this test drives the ticks itself
     const { token } = await g.signup(undefined, { username: 'Ada', email: 'ada@x.io', password: 'password1' });
     const n = g.found(token, { culture: 'keshi', region: g.startSpots(token, { culture: 'keshi' })[0].region, name: 'Aland', color: '#aa3333', flag }).nation;
     // lose one unit, then reach muster day

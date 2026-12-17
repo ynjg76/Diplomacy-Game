@@ -63,3 +63,29 @@ describe('admin tools', () => {
     await expect(g.call('adminSetAdmin', A, { user: A.uid, admin: false })).rejects.toThrow(/own/);
   });
 });
+
+describe('auto-continue and admin emails', () => {
+  it('resolves the day once every player has sealed, ignoring bots', () => {
+    const { g, db } = setup();
+    const spotA = g.startSpots(undefined, { culture: 'keshi' })[0];
+    g.found(A, { culture: 'keshi', region: spotA.region, name: 'Aland', color: '#aa3333', flag });
+    const spotB = g.startSpots(undefined, { culture: 'halvardi' })[0];
+    g.found(B, { culture: 'halvardi', region: spotB.region, name: 'Boland', color: '#3333aa', flag });
+    expect(g.setReady(A, { ready: true }).resolved).toBe(null);
+    expect(db.world.day).toBe(1);
+    expect(g.setReady(B, { ready: true }).resolved).toBe(1);
+    expect(db.world.day).toBe(2);
+    expect(db.ready).toEqual({});
+    db.settings.autoResolve = false;
+    g.setReady(A, { ready: true }); g.setReady(B, { ready: true });
+    expect(db.world.day).toBe(2);
+  });
+
+  it('gives admin to listed emails instead of the first player, and never publishes them', () => {
+    const db = newDb(map, Date.UTC(2026, 11, 17, 10), { adminEmails: ['Boss@X.io'] });
+    const g = new Game(db, map, { now: () => Date.UTC(2026, 11, 17, 10), hash: async () => '', verify: async () => false, token: () => 't', save: () => {} });
+    expect((g.addExternalUser('u1', 'friend@x.io', 'Friend') as any).isAdmin).toBe(false);
+    expect((g.addExternalUser('u2', 'boss@x.io', 'Boss') as any).isAdmin).toBe(true);
+    expect(JSON.stringify(g.world())).not.toContain('boss@x.io');
+  });
+});

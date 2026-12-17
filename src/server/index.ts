@@ -21,7 +21,7 @@ try { process.loadEnvFile(path.join(root, '.env')); } catch { /* no .env */ }
 const DATA_DIR = process.env.DATA_DIR || path.join(root, 'data');
 const PORT = Number(process.env.PORT || 8787);
 const SEED = Number(process.env.MAP_SEED || 7031);
-const BOTS = Number(process.env.BOTS ?? 16);
+const BOTS = Number(process.env.BOTS ?? 2);
 const [tickH, tickM] = (process.env.TICK_UTC || '20:00').split(':').map(Number);
 const EVERY = Number(process.env.TICK_EVERY_MINUTES || 0);
 const OPEN_TICK = (process.env.OPEN_TICK ?? '1') !== '0';

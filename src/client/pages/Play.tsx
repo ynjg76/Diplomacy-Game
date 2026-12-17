@@ -221,7 +221,7 @@ export function Play() {
   const toggleFlat = () => { const f = !flat; setFlat(f); g.current?.setFlat(f); };
   const toggleReady = async () => {
     if (!my?.nation) return;
-    try { const r: any = await api.call('setReady', { ready: !my.ready }); setMy({ ...my, ready: r.ready }); if (r.ready) toast('Sealed. You can still change orders until the tick.'); } catch (e: any) { toast(e.message); }
+    try { const r: any = await api.call('setReady', { ready: !my.ready }); if (r.resolved) { toast(`Everyone sealed their orders. Day ${r.resolved} has been resolved.`); await refreshWorld(); return; } setMy({ ...my, ready: r.ready }); if (r.ready) toast('Sealed. The day resolves at the tick, or as soon as every player has sealed.'); } catch (e: any) { toast(e.message); }
   };
   const resolveNow = async () => {
     setMenu(false);

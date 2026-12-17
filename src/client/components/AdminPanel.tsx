@@ -5,7 +5,7 @@ import { Icon } from './Art.tsx';
 
 type Overview = {
   day: number; muster: boolean; daysToMuster: number;
-  settings: { openTick: boolean; tickHourUtc: number; tickEveryMinutes: number };
+  settings: { openTick: boolean; autoResolve?: boolean; tickHourUtc: number; tickEveryMinutes: number };
   players: { id: string; username: string; isAdmin: boolean; nation: string | null }[];
   nations: { id: number; name: string; bot: boolean; protectedUntil: number }[];
 };
@@ -53,6 +53,10 @@ export function AdminPanel({ region, onClose, onChanged }: { region: number | nu
             <label className="admin-check">
               <input type="checkbox" checked={ov.settings.openTick} disabled={busy} onChange={(e) => run('adminSetOpenTick', { open: e.target.checked }, (x) => (x.settings.openTick ? 'Every player can now resolve the day early.' : 'Only admins can resolve the day early.'))} />
               Let every player use “Resolve now”
+            </label>
+            <label className="admin-check">
+              <input type="checkbox" checked={ov.settings.autoResolve !== false} disabled={busy} onChange={(e) => run('adminSetAutoResolve', { on: e.target.checked }, (x) => (x.settings.autoResolve ? 'The day now resolves as soon as every player has sealed.' : 'The day now waits for the scheduled tick.'))} />
+              Resolve as soon as every player has sealed
             </label>
           </section>
 

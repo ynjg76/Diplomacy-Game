@@ -43,7 +43,13 @@ export interface Db {
   world: World; orders: Record<number, Order[]>; ready: Record<number, boolean>; standing: Record<number, Standing>;
   reports: DayReport[]; messages: Message[]; nextMessageId: number; coalitions: Coalition[]; nextCoalitionId: number;
   reads: Record<string, Record<string, number>>; // userId -> channel -> last read message id
-  settings: { tickHourUtc: number; tickMinuteUtc: number; tickEveryMinutes: number; openTick: boolean };
+  settings: {
+    tickHourUtc: number; tickMinuteUtc: number; tickEveryMinutes: number; openTick: boolean;
+    /** Resolve the day as soon as every active player has sealed their orders. Missing = on. */
+    autoResolve?: boolean;
+    /** Emails that are made admins when they join. When set, the first player is not made admin automatically. */
+    adminEmails?: string[];
+  };
 }
 
 export interface Deps {
@@ -120,7 +126,7 @@ export class Game {
     if (String(a.password || '').length < 8) fail('Passwords need at least 8 characters.');
     if (this.db.users.some((u) => u.email === email)) fail('An account with that email already exists.');
     if (this.db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) fail('That username is taken.');
-    const user: User = { id: this.deps.token().slice(0, 16), username, email, hash: await this.deps.hash(a.password), isAdmin: this.db.users.length === 0, createdAt: this.deps.now(), nationId: null };
+    const user: User = { id: this.deps.token().slice(0, 16), username, email, hash: await this.deps.hash(a.password), isAdmin: this.startsAsAdmin(email), createdAt: this.deps.now(), nationId: null };
     this.db.users.push(user);
     const token = this.deps.token();
     this.db.sessions[token] = user.id;
@@ -148,9 +154,14 @@ export class Game {
   addExternalUser(id: string, email: string, username: string) {
     if (this.hasUser(id)) return this.me({ uid: id });
     const name = this.checkUsername(username);
-    this.db.users.push({ id, username: name, email: String(email || '').toLowerCase(), hash: '', isAdmin: this.db.users.length === 0, createdAt: this.deps.now(), nationId: null });
+    const mail = String(email || '').toLowerCase();
+    this.db.users.push({ id, username: name, email: mail, hash: '', isAdmin: this.startsAsAdmin(mail), createdAt: this.deps.now(), nationId: null });
     this.deps.save();
     return this.me({ uid: id });
+  }
+  private startsAsAdmin(email: string) {
+    const list = (this.db.settings.adminEmails ?? []).map((e) => e.toLowerCase());
+    return list.length ? list.includes(email) : this.db.users.length === 0;
   }
   /** Keeps the stored email in step with the auth provider. */
   syncEmail(id: string, email: string) {
@@ -181,7 +192,7 @@ export class Game {
       },
       headlines: last ? last.headlines.slice(0, 6) : [],
       lastDay: last ? last.day : 0,
-      settings: { ...this.db.settings },
+      settings: { ...this.db.settings, adminEmails: undefined }, // never publish admin emails
     };
   }
   publicNation(n: Nation) {
@@ -302,8 +313,19 @@ export class Game {
     const n = this.requireNation(t);
     this.db.ready[n.id] = !!a.ready;
     n.lastOrdersDay = this.w.day;
+    if (this.db.ready[n.id] && this.allSealed()) {
+      const day = this.w.day;
+      this.tick();
+      return { ready: false, resolved: day };
+    }
     this.deps.save();
-    return { ready: this.db.ready[n.id] };
+    return { ready: this.db.ready[n.id], resolved: null as number | null };
+  }
+  /** True when auto-resolve is on and every active player-run nation has sealed its orders. */
+  allSealed() {
+    if (this.db.settings.autoResolve === false) return false;
+    const players = this.w.nations.filter((n) => !n.bot && n.status === 'active' && n.owner);
+    return players.length > 0 && players.every((n) => this.db.ready[n.id]);
   }
   setStanding(t: Caller, a: Standing) {
     const n = this.requireNation(t);
@@ -635,6 +657,12 @@ export class Game {
     if (a.resolve) { this.tick(); resolved++; }
     return { day: this.w.day, resolved };
   }
+  adminSetAutoResolve(t: Caller, a: { on: boolean }) {
+    this.requireAdmin(t);
+    this.db.settings.autoResolve = !!a.on;
+    this.deps.save();
+    return { settings: { ...this.db.settings } };
+  }
   adminSetOpenTick(t: Caller, a: { open: boolean }) {
     this.requireAdmin(t);
     this.db.settings.openTick = !!a.open;
@@ -712,7 +740,7 @@ export class Game {
   // RPC whitelist
   static readonly methods = ['signup', 'login', 'logout', 'me', 'world', 'nationPage', 'reports', 'chronicle', 'startSpots', 'found', 'myState', 'setOrders', 'setReady', 'setStanding',
     'resolveNow', 'setTickSchedule', 'channels', 'messages', 'send', 'createCoalition', 'inviteToCoalition', 'joinCoalition', 'leaveCoalition', 'myInvites',
-    'adminOverview', 'adminAdvance', 'adminToMuster', 'adminSetOpenTick', 'adminSetProtection', 'adminPlaceUnit', 'adminRemoveUnit', 'adminSetOwner', 'adminSetAdmin'] as const;
+    'adminOverview', 'adminAdvance', 'adminToMuster', 'adminSetOpenTick', 'adminSetAutoResolve', 'adminSetProtection', 'adminPlaceUnit', 'adminRemoveUnit', 'adminSetOwner', 'adminSetAdmin'] as const;
   async call(method: string, token: Caller, args: any) {
     if (!(Game.methods as readonly string[]).includes(method)) fail('Unknown action.');
     this.maybeTick();

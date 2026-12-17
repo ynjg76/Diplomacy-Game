@@ -30,7 +30,7 @@ const auth = new SupabaseAuth(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPAB
 // Keep only recent history in memory per request; older days stay in the database.
 const LOAD = { messages: 1500, reports: 40 };
 const OPEN_TICK = (Deno.env.get('OPEN_TICK') ?? '1') !== '0';
-const BOTS = Number(Deno.env.get('BOTS') ?? 16);
+const BOTS = Number(Deno.env.get('BOTS') ?? 2);
 
 const cors = {
   'Access-Control-Allow-Origin': Deno.env.get('ALLOWED_ORIGIN') || '*',

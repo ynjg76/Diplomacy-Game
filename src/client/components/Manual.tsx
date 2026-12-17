@@ -120,7 +120,7 @@ export const CHAPTERS: Chapter[] = [
         <li><b>Give each unit an order.</b> Click a unit, then choose Hold, Move, Support or Convoy in the bar at the bottom of the map.</li>
         <li><b>Go for a free city.</b> Grey castles are free cities with one guard. Move one unit in and have a second unit support that move: two beats one.</li>
         <li><b>Talk to your neighbours.</b> The Diplomacy panel on the right is for messages. Promises are not enforced, so choose who to trust.</li>
-        <li><b>Seal your orders.</b> Press Seal my orders at the top. You can still change them until the countdown runs out.</li>
+        <li><b>Seal your orders.</b> Press Seal my orders at the top. You can still change them until the countdown runs out. If every player seals early, the day resolves right away.</li>
       </ol>
       {inGame && onTour && <button className="btn small" onClick={onTour}><Icon name="info" size={14} />Show me on the map</button>}
     </>),
