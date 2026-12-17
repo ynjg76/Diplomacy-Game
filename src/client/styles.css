@@ -681,3 +681,7 @@ h4.op-sub { font-size: 0.86rem; color: var(--ink-2); margin-top: 1rem; }
   .topbar .brand { display: none; }
   .topbar { gap: 0.5rem; padding: 0 0.6rem; }
 }
+
+/* order advice: why an order will not work / why it failed */
+.ocard .owarn { display: block; margin-top: 0.3rem; font-size: 0.78rem; line-height: 1.35; color: var(--oxblood); }
+.result-bad .why { color: var(--ink-2); }

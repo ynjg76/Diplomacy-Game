@@ -100,3 +100,70 @@ export function describeOrder(map: GameMap, o: Order, type?: string): string {
     case 'convoy': return `${t}${n(o.unit)} convoys ${n(o.target)} → ${n(o.to)}`;
   }
 }
+
+// ---------------- plain-language advice ----------------
+// Used to warn about orders that cannot succeed before the tick, and to explain failures after.
+
+function supportsMove(o: Order | undefined, from: number, to: number) {
+  return !!o && o.kind === 'support' && o.target === from && o.to === to;
+}
+
+/** Warnings, keyed by unit region, for one nation's planned orders. units: everything on the board. */
+export function orderWarnings(map: GameMap, nation: number, units: Unit[], orders: Map<number, Order>): Map<number, string> {
+  const out = new Map<number, string>();
+  const at = new Map(units.map((u) => [u.region, u]));
+  const mine = units.filter((u) => u.nation === nation);
+  const name = (r: number) => map.regions[r].name;
+  for (const u of mine) {
+    const o = orders.get(u.region);
+    if (!o) continue;
+    if (o.kind === 'move') {
+      const twin = mine.find((v) => v !== u && orders.get(v.region)?.kind === 'move' && (orders.get(v.region) as any).to === o.to);
+      if (twin) { out.set(u.region, `Your unit in ${name(twin.region)} is also moving to ${name(o.to)}. Two moves into one place block each other: have one move and the other support it.`); continue; }
+      const defender = at.get(o.to);
+      const supported = mine.some((v) => v !== u && supportsMove(orders.get(v.region), u.region, o.to));
+      if (defender && defender.nation !== nation && !supported) {
+        out.set(u.region, defender.nation === 0
+          ? `${name(o.to)} has a free-city garrison. One unit alone only bounces off it: give another unit a support order for this move.`
+          : `${name(o.to)} is occupied. An attack without support only wins if the defender leaves: add a support order.`);
+      }
+    } else if (o.kind === 'support') {
+      const target = at.get(o.target);
+      if (target && target.nation === nation) {
+        const theirs = orders.get(o.target);
+        const moving = theirs?.kind === 'move' ? theirs.to : undefined;
+        if (o.to !== undefined && moving !== o.to) out.set(u.region, `This supports ${name(o.target)} into ${name(o.to)}, but that unit is not ordered to move there, so the support will do nothing.`);
+        else if (o.to === undefined && moving !== undefined) out.set(u.region, `This supports ${name(o.target)} holding, but that unit is moving away, so the support will do nothing.`);
+      }
+    }
+  }
+  return out;
+}
+
+/** Why a resolved order failed, in plain words. all: every order of the day; before: units at the start. */
+export function explainFailure(map: GameMap, r: { order: Order; nation: number; success: boolean; note?: string }, all: Order[], before: Unit[]): string | undefined {
+  if (r.success) return undefined;
+  const o = r.order;
+  const at = new Map(before.map((u) => [u.region, u]));
+  const byUnit = new Map(all.map((x) => [x.unit, x]));
+  const name = (x: number) => map.regions[x].name;
+  if (o.kind === 'move') {
+    const rivals = all.filter((x) => x.kind === 'move' && x.to === o.to && x.unit !== o.unit);
+    const own = rivals.find((x) => at.get(x.unit)?.nation === r.nation);
+    if (own) return `bounced: your unit from ${name(own.unit)} also moved into ${name(o.to)}, so they blocked each other. Have one move and the other support it.`;
+    const supports = all.filter((x) => supportsMove(x, o.unit, o.to)).length;
+    const def = at.get(o.to);
+    const defStays = def && byUnit.get(def.region)?.kind !== 'move';
+    if (def && def.nation === 0 && supports === 0) return 'bounced: free-city garrisons hold with strength 1, so a lone attack ties and fails. Attack with one unit and support it with another.';
+    if (rivals.length) return `bounced: another nation also moved into ${name(o.to)} with at least equal strength.`;
+    if (def && defStays) return `bounced: the defender in ${name(o.to)} was at least as strong${supports ? ' (your support may have been cut)' : ''}. Add more support.`;
+    return 'bounced';
+  }
+  if (o.kind === 'support') {
+    const t = byUnit.get(o.target);
+    const matches = o.to === undefined ? t?.kind !== 'move' : t?.kind === 'move' && t.to === o.to;
+    if (!matches) return 'void: the unit you supported was not ordered to make that move.';
+    return 'cut: the supporting unit was attacked, which cancels its support.';
+  }
+  return r.note;
+}
