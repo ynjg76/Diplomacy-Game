@@ -29,27 +29,39 @@ export function OrdersTab({ my, units, orders, selected, world, onSelect, onHold
   const retreatOpts = sel ? map.regions[sel.region].adj.filter((r) => adjacentFor(map, sel.region, r, sel.type)) : [];
   const freeHomes = n.home.filter((h) => world.owner[h] === n.id);
   const balance = my.musterBalance ?? 0;
+  const done = units.filter((u) => orders.has(u.region)).length;
   return (
-    <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
-        <h3>Your units</h3>
-        <button className="btn small ghost" onClick={onHoldAll}>Hold all the rest</button>
-      </div>
-      {units.length === 0 && <p className="muted">You have no units on the board.</p>}
-      {units.map((u) => {
-        const o = orders.get(u.region);
-        return (
-          <div key={u.region} className={`unitrow ${selected === u.region ? 'on' : ''}`} onClick={() => onSelect(u.region)}>
-            <span className={`tick ${o ? 'done' : ''}`}>{o ? '✓' : ''}</span>
-            <Icon name={u.type} />
-            <span className="what">{cap(u.type)} in <b>{name(u.region)}</b><small>{text(o)}{o && <> · <a href="#" onClick={(e) => { e.preventDefault(); e.stopPropagation(); onClear(u.region); }}>clear</a></>}</small></span>
-          </div>
-        );
-      })}
+    <div className="orders-panel">
+      <header className="op-head">
+        <Flag flag={n.flag} width={34} />
+        <div>
+          <h3>Orders for day {world.day}</h3>
+          <small>{units.length === 0 ? 'No units on the board' : done === units.length ? 'Every unit has an order' : `${done} of ${units.length} units have orders`}</small>
+        </div>
+      </header>
+      {units.length > 0 && <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={units.length} aria-valuenow={done} aria-label="Units with orders"><span style={{ width: `${(done / units.length) * 100}%`, background: n.color }} /></div>}
+      <ul className="olist">
+        {units.map((u) => {
+          const o = orders.get(u.region);
+          return (
+            <li key={u.region}>
+              <button className={`ocard ${selected === u.region ? 'on' : ''} ${o ? 'set' : ''}`} onClick={() => onSelect(u.region)} aria-pressed={selected === u.region}>
+                <span className="unitbadge" style={{ ['--nc' as any]: n.color }}><Icon name={u.type} size={17} /></span>
+                <span className="body">
+                  <b>{cap(u.type)} in {name(u.region)}</b>
+                  <span className="ord">{o ? <><Icon name={o.kind} size={14} />{text(o)}</> : <span className="muted">No order yet, will hold</span>}</span>
+                </span>
+              </button>
+              {o && <button className="clear" onClick={() => onClear(u.region)} aria-label={`Clear the order for ${name(u.region)}`} title="Clear order"><Icon name="x" size={14} /></button>}
+            </li>
+          );
+        })}
+      </ul>
+      {units.length > 0 && done < units.length && <button className="btn small ghost holdrest" onClick={onHoldAll}>Hold the other {units.length - done}</button>}
       {sel && (
-        <div className="card" style={{ marginTop: '0.8rem', padding: '0.8rem' }}>
-          <div className="eyebrow">If {name(sel.region)} is driven out</div>
-          <select style={{ marginTop: '0.4rem' }} value={String(standing.retreats?.[sel.region] ?? '')}
+        <div className="retreat">
+          <label htmlFor="retreat">If {name(sel.region)} is driven out</label>
+          <select id="retreat" value={String(standing.retreats?.[sel.region] ?? '')}
             onChange={(e) => {
               const v = e.target.value;
               const retreats = { ...(standing.retreats || {}) };
@@ -60,11 +72,10 @@ export function OrdersTab({ my, units, orders, selected, world, onSelect, onHold
             <option value="-1">Disband the unit</option>
             {retreatOpts.map((r) => <option key={r} value={r}>Retreat to {name(r)}</option>)}
           </select>
-          <p className="muted" style={{ fontSize: '0.78rem', marginBottom: 0 }}>Retreats resolve in the same tick, so set them in advance.</p>
+          <p className="hint">Retreats resolve in the same tick, so set them in advance.</p>
         </div>
       )}
-      <hr className="rule" />
-      <h3>Muster {world.daysToMuster === 0 ? 'is at today’s tick' : `in ${world.daysToMuster} day${world.daysToMuster === 1 ? '' : 's'}`}</h3>
+      <h3 className="op-sub">Muster {world.daysToMuster === 0 ? 'is at today’s tick' : `in ${world.daysToMuster} day${world.daysToMuster === 1 ? '' : 's'}`}</h3>
       <p style={{ fontSize: '0.9rem', margin: '0.2rem 0 0.6rem' }}>
         {balance > 0 ? `You hold ${n.holdings} holdings and have ${n.units} units: you can raise ${balance} at free home holdings.`
           : balance < 0 ? `You hold ${n.holdings} holdings but have ${n.units} units: ${-balance} will be disbanded, farthest from home first.`
@@ -72,7 +83,7 @@ export function OrdersTab({ my, units, orders, selected, world, onSelect, onHold
       </p>
       {balance > 0 && (
         <div>
-          <div className="eyebrow">Build queue</div>
+          <h4 className="op-sub">Build queue</h4>
           {freeHomes.map((h) => {
             const b = standing.builds?.find((x) => x.region === h);
             return (
@@ -105,7 +116,7 @@ export function NationsTab({ myId, onMessage, onLocate }: { myId: number; onMess
   if (!world) return null;
   const mine = world.coalitions.find((c) => c.members.includes(myId));
   const run = async (m: string, a: any, ok: string) => { try { await api.call(m, a); await refreshWorld(); setInvites(await api.call('myInvites')); toast(ok); } catch (e: any) { toast(e.message); } };
-  const list = world.nations.filter((n) => n.status === 'active' && n.name.toLowerCase().includes(filter.toLowerCase())).sort((a, b) => b.holdings - a.holdings);
+  const list = world.nations.filter((n) => n.status === 'active' && n.name.toLowerCase().includes(filter.toLowerCase())).sort((a, b) => Number(b.id === myId) - Number(a.id === myId) || b.holdings - a.holdings);
   return (
     <div>
       <h3>Coalition</h3>
@@ -130,13 +141,12 @@ export function NationsTab({ myId, onMessage, onLocate }: { myId: number; onMess
         <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 120, padding: '0.3rem 0.5rem' }} aria-label="Search nations" />
       </div>
       {list.map((n) => (
-        <div key={n.id} className="nationrow">
+        <div key={n.id} className={`nationrow ${n.id === myId ? 'me' : ''}`} style={{ ['--nc' as any]: n.color }}>
           <Flag flag={n.flag} width={30} />
           <span className="grow">
-            <b style={{ color: n.id === myId ? 'var(--brass-2)' : undefined }}><a href={`#/nation/${n.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>{n.name}</a></b>
-            <small>{n.holdings} holdings · {n.units} units · {cultureById(n.culture)?.name}{n.ownerName ? ` · ${n.ownerName}` : ''}</small>
+            <b><span className="ndot" aria-hidden /><a href={`#/nation/${n.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>{n.name}</a>{n.id === myId && <span className="pill you">You</span>}</b>
+            <small>{n.holdings} holdings · {n.units} units · {n.bot ? 'computer-run' : n.ownerName ?? cultureById(n.culture)?.name}</small>
             <span style={{ display: 'flex', gap: 4, marginTop: 2 }}>
-              {n.bot && <span className="pill bot">computer</span>}
               {!n.bot && world.day < n.protectedUntil && <span className="pill prot">protected</span>}
               {n.coalition && <span className="pill">{world.coalitions.find((c) => c.id === n.coalition)?.name}</span>}
             </span>
@@ -174,7 +184,7 @@ export function HistoryTab({ myId, replay, onReplay }: { myId: number; replay: D
             </header>
             {open === r.day && (
               <>
-                <ul>{r.headlines.map((h, i) => <li key={i} style={{ fontFamily: 'var(--serif)' }}>{h}</li>)}</ul>
+                <ul>{r.headlines.map((h, i) => <li key={i}>{h}</li>)}</ul>
                 {mine.length > 0 && <>
                   <div className="eyebrow" style={{ padding: '0 0.6rem' }}>Your orders</div>
                   <ul>{mine.map((x, i) => <li key={i} className={x.success ? 'result-ok' : 'result-bad'}>{x.text}{x.success ? '' : ` (${x.note ?? 'failed'})`}</li>)}</ul>
@@ -199,8 +209,8 @@ export function RegionTab({ region }: { region: number | null }) {
   const un = unit ? world.nations.find((n) => n.id === unit.nation) : null;
   return (
     <div>
-      <div className="eyebrow">{r.type === 'sea' ? r.continent : `${r.continent}${r.culture ? ` · ${cultureById(r.culture).name} lands` : ''}`}</div>
-      <h2 style={{ marginTop: '0.3rem' }}>{r.name}</h2>
+      <h2 className="region-name">{r.name}</h2>
+      <p className="region-meta">{r.type === 'sea' ? r.continent : `${r.continent}${r.culture ? `, ${cultureById(r.culture).name} lands` : ''}`}</p>
       <p style={{ fontFamily: 'var(--serif)', fontStyle: 'italic' }}>{r.lore}</p>
       <table style={{ width: '100%', fontSize: '0.9rem', borderCollapse: 'collapse' }}>
         <tbody>

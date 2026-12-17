@@ -9,7 +9,7 @@ import { latLonToVec, noisePerm } from '../../shared/rng.ts';
 import { paintBase } from './paint.ts';
 
 export interface Arrow { kind: 'move' | 'support' | 'convoy' | 'hold'; from: number; to: number; via?: number; color: string; failed?: boolean; faint?: boolean }
-export interface NationColor { id: number; color: string }
+export interface NationColor { id: number; color: string; name?: string; status?: string }
 
 const baseCache = new Map<string, { rgba: Uint8Array; dist: Float32Array }>();
 const S = 64; // state texture side: 4096 regions max
@@ -90,6 +90,8 @@ const frag = /* glsl */ `
     float fw = max(max(length(dFdx(p)), length(dFdy(p))), 1e-7);
 
     vec4 st = fetch(uState, id), hi = fetch(uHi, id), info = fetch(uInfo, id);
+    // state alpha: 0 unowned, ~0.78 the player's own nation, 1 any other nation
+    float owned = step(0.1, st.a), mine = owned * step(st.a, 0.9);
     float k1 = kindOf(info);
     // base paint: mipmapped when zoomed out; when magnified, bilinear over texels of the
     // same kind only, so sea colour never bleeds over a coast (and vice versa)
@@ -124,7 +126,7 @@ const frag = /* glsl */ `
         col *= 1.0 - 0.12 * a * clamp(0.9 / fd, 0.0, 1.0);
       }
     }
-    if (st.a > 0.0) col = mix(col, col * st.rgb * 1.55, 0.62 * st.a);
+    if (owned > 0.5) col = mix(col, col * st.rgb * 1.55, mine > 0.5 ? 0.72 : 0.58);
 
     // borders as anti-aliased lines of constant on-screen width
     float epx = e / fw; // distance to the border in screen pixels
@@ -132,11 +134,20 @@ const frag = /* glsl */ `
       vec4 info2 = fetch(uInfo, id2); vec4 st2 = fetch(uState, id2);
       float k2 = kindOf(info2);
       bool coast = (k1 == 0.0) != (k2 == 0.0);
-      bool owned = st.a > 0.0 || st2.a > 0.0;
-      bool nationEdge = k1 > 0.5 && k2 > 0.5 && owned && distance(st.rgb * st.a, st2.rgb * st2.a) > 0.01;
+      float owned2 = step(0.1, st2.a);
+      bool anyOwned = owned > 0.5 || owned2 > 0.5;
+      bool nationEdge = k1 > 0.5 && k2 > 0.5 && anyOwned && (owned != owned2 || distance(st.rgb, st2.rgb) > 0.01);
+      // the player's own frontier (land or coast): a bold line in their colour with a light inner glow
+      bool myEdge = mine > 0.5 && (owned2 < 0.5 || st2.a > 0.9 || k2 == 0.0);
       vec3 ink = vec3(0.13, 0.16, 0.2);
-      if (nationEdge) {
-        vec3 nc = (st.a > 0.0 ? st.rgb : st2.rgb) * 0.5;
+      if (myEdge) {
+        float c = 1.0 - smoothstep(2.0, 3.0, epx);
+        float glow = (1.0 - smoothstep(3.0, 9.0, epx)) * (1.0 - c);
+        float breathe = 0.55 + 0.25 * sin(uTime * 2.2);
+        col = mix(col, vec3(1.0, 0.98, 0.9), breathe * glow);
+        col = mix(col, st.rgb * 0.42, 0.95 * c);
+      } else if (nationEdge) {
+        vec3 nc = (owned > 0.5 ? st.rgb : st2.rgb) * 0.5;
         float c = 1.0 - smoothstep(1.1, 2.1, epx);
         col = mix(col, nc, 0.9 * c);
       } else if (coast) {
@@ -319,13 +330,21 @@ export class GlobeView {
   }
 
   // ---------- world state ----------
+  /** The player's own nation, drawn with a bold frontier, marked tokens and a name pill. */
+  mine = -1;
+  setMine(id: number) { this.mine = id; if (this.lastWorld) this.setWorld(...this.lastWorld); }
+  private lastWorld: [number[], NationColor[], Unit[]] | null = null;
+  private owner: number[] = [];
+  private nations: NationColor[] = [];
   setWorld(owner: number[], nations: NationColor[], units: Unit[]) {
+    this.lastWorld = [owner, nations, units];
+    this.owner = owner; this.nations = nations; this._nationCentres = null; this.labelDirty = true;
     this.colors = new Map(nations.map((n) => [n.id, n.color]));
     this.stateData.fill(0);
     owner.forEach((o, i) => {
       if (o <= 0) return;
       const c = new THREE.Color(this.colors.get(o) || '#888888');
-      this.stateData[i * 4] = c.r * 255; this.stateData[i * 4 + 1] = c.g * 255; this.stateData[i * 4 + 2] = c.b * 255; this.stateData[i * 4 + 3] = 255;
+      this.stateData[i * 4] = c.r * 255; this.stateData[i * 4 + 1] = c.g * 255; this.stateData[i * 4 + 2] = c.b * 255; this.stateData[i * 4 + 3] = o === this.mine ? 200 : 255;
     });
     this.stateTex.needsUpdate = true;
     this.units = units;
@@ -337,7 +356,11 @@ export class GlobeView {
     for (const t of targets) this.hiData[t * 4] = 255;
     for (const d of danger) this.hiData[d * 4 + 3] = 160;
     if (selected !== null) this.hiData[selected * 4 + 1] = 255;
-    if (this.hover !== null) this.hiData[this.hover * 4 + 2] = 255;
+    if (this.hover !== null) {
+      const o = this.owner[this.hover];
+      if (o > 0) this.owner.forEach((x, i) => { if (x === o) this.hiData[i * 4 + 2] = 255; });
+      else this.hiData[this.hover * 4 + 2] = 255;
+    }
     this.hiTex.needsUpdate = true;
     this.mat.uniforms.uAnyHi.value = targets.length ? 1 : 0;
     this.lastHi = { targets, selected, danger };
@@ -346,7 +369,7 @@ export class GlobeView {
   setArrows(arrows: Arrow[]) { this.arrows = arrows; this.buildArrows(); }
   setFlat(flat: boolean) {
     if (flat === this.flat) return;
-    this.flat = flat;
+    this.flat = flat; this._nationCentres = null;
     this.globe.visible = this.atmo.visible = !flat;
     this.plane.visible = flat;
     this.mat.uniforms.uFlat.value = flat ? 1 : 0;
@@ -430,8 +453,8 @@ export class GlobeView {
     }
   }
   private spriteCache = new Map<string, THREE.SpriteMaterial>();
-  private tokenMat(kind: 'legion' | 'fleet' | 'garrison', color: string) {
-    const k = kind + color;
+  private tokenMat(kind: 'legion' | 'fleet' | 'garrison', color: string, mine = false) {
+    const k = kind + color + (mine ? '!' : '');
     const hit = this.spriteCache.get(k);
     if (hit) return hit;
     const c = document.createElement('canvas');
@@ -443,6 +466,10 @@ export class GlobeView {
     // soft drop shadow so tokens sit on the map
     x.fillStyle = 'rgba(22,32,43,0.25)';
     x.beginPath(); x.ellipse(48, 86, 22, 6, 0, 0, Math.PI * 2); x.fill();
+    if (mine) { // a bright ring under the player's own tokens
+      x.fillStyle = 'rgba(255,255,255,0.95)'; x.strokeStyle = '#c2933a'; x.lineWidth = 4;
+      x.beginPath(); x.ellipse(48, 84, 30, 9, 0, 0, Math.PI * 2); x.fill(); x.stroke();
+    }
     if (kind === 'legion') {
       x.beginPath();
       x.moveTo(48, 8); x.lineTo(78, 18); x.lineTo(78, 44); x.bezierCurveTo(78, 64, 64, 76, 48, 84); x.bezierCurveTo(32, 76, 18, 64, 18, 44); x.lineTo(18, 18); x.closePath();
@@ -473,7 +500,7 @@ export class GlobeView {
     for (const u of this.units) {
       const kind = u.nation === 0 ? 'garrison' : u.type;
       const col = u.nation === 0 ? '#c9ced3' : this.colors.get(u.nation) || '#777';
-      const sp = new THREE.Sprite(this.tokenMat(kind, col));
+      const sp = new THREE.Sprite(this.tokenMat(kind, col, u.nation === this.mine && this.mine > 0));
       sp.center.set(0.5, 0.1);
       sp.userData.unit = u;
       sp.renderOrder = 2;
@@ -631,7 +658,7 @@ export class GlobeView {
     // keep tokens readable at any zoom
     const s = this.flat ? Math.max(0.45, Math.min(1.3, dist / 2.2)) : Math.max(0.55, Math.min(1.2, (dist - 1) * 0.6));
     const tok = (this.flat ? 0.05 : 0.042) * s;
-    this.unitGroup.children.forEach((c) => { const k = (c.userData.unit as Unit).nation === 0 ? 0.72 : 1; c.scale.set(tok * k, tok * k, 1); });
+    this.unitGroup.children.forEach((c) => { const un = (c.userData.unit as Unit).nation; const k = un === 0 ? 0.72 : un === this.mine ? 1.12 : 1; c.scale.set(tok * k, tok * k, 1); });
     this.markerGroup.children.forEach((c) => c.scale.setScalar(s));
     this.controls.rotateSpeed = this.flat ? 0.5 : Math.max(0.08, Math.min(0.6, (dist - 1) * 0.35));
     this.renderer.render(this.scene, this.camera);
@@ -668,6 +695,27 @@ export class GlobeView {
       ctx.strokeText(text, x, y);
       ctx.fillStyle = color; ctx.fillText(text, x, y);
     };
+    // nation names over their lands; the player's own in a dark pill so it is found at a glance
+    if (level < 2) {
+      for (const [id, p, size] of this.nationCentres()) {
+        const s = this.project(p);
+        if (!s) continue;
+        const nat = this.nations.find((n) => n.id === id);
+        if (!nat?.name) continue;
+        if (id === this.mine) {
+          ctx.font = `700 13px ${SANS}`; (ctx as any).letterSpacing = '0.2px';
+          const w = ctx.measureText(nat.name).width + 22, h = 24;
+          if (!fits(s.x - w / 2, s.y - 30 - h / 2, w, h)) continue;
+          s.y -= 30; // sit above the capital's token, not on it
+          ctx.fillStyle = '#16202b'; ctx.beginPath(); (ctx as any).roundRect(s.x - w / 2, s.y - h / 2, w, h, 12); ctx.fill();
+          ctx.beginPath(); ctx.moveTo(s.x - 5, s.y + h / 2 - 0.5); ctx.lineTo(s.x + 5, s.y + h / 2 - 0.5); ctx.lineTo(s.x, s.y + h / 2 + 5); ctx.fill();
+          ctx.fillStyle = nat.color; ctx.beginPath(); ctx.arc(s.x - w / 2 + 11, s.y, 4, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.fillText(nat.name, s.x + 5, s.y + 0.5);
+        } else if (level === 1 || size >= 3) {
+          draw(nat.name, s.x, s.y, `700 ${size >= 5 ? 13 : 12}px ${SANS}`, shade(nat.color, 0.55), 0.3);
+        }
+      }
+    }
     // continent and ocean names at a distance
     if (level === 0) {
       for (const [name, p] of this.continentCentres()) {
@@ -697,6 +745,26 @@ export class GlobeView {
     if (s.x < -1.05 || s.x > 1.05 || s.y < -1.05 || s.y > 1.05) return null;
     return { x: ((s.x + 1) / 2) * this.labels.clientWidth, y: ((1 - s.y) / 2) * this.labels.clientHeight };
   }
+  private _nationCentres: [number, THREE.Vector3, number][] | null = null;
+  private nationCentres() {
+    if (this._nationCentres) return this._nationCentres;
+    const acc = new Map<number, { v: THREE.Vector3; n: number }>();
+    this.owner.forEach((o, i) => {
+      const r = this.map.regions[i];
+      if (o <= 0 || r.type !== 'land') return;
+      const a = acc.get(o) ?? { v: new THREE.Vector3(), n: 0 };
+      a.v.add(new THREE.Vector3(...latLonToVec(r.lat, r.lon))); a.n++; acc.set(o, a);
+    });
+    const list = [...acc.entries()].map(([id, a]) => {
+      const v = a.v.normalize();
+      const lat = (Math.asin(v.y) * 180) / Math.PI, lon = (Math.atan2(-v.z, v.x) * 180) / Math.PI;
+      return [id, this.posLL(lat, lon, 0.01), a.n] as [number, THREE.Vector3, number];
+    });
+    // own nation first so it always wins the label collision test
+    list.sort((a, b) => (b[0] === this.mine ? 1 : 0) - (a[0] === this.mine ? 1 : 0) || b[2] - a[2]);
+    this._nationCentres = list;
+    return list;
+  }
   private _centres: [string, THREE.Vector3][] | null = null;
   private centresFlat = false;
   private continentCentres() {
@@ -723,4 +791,10 @@ export class GlobeView {
     this.renderer.dispose();
     this.el.innerHTML = '';
   }
+}
+
+/** Darken a hex colour toward ink so nation names stay readable on their own wash. */
+function shade(hex: string, k: number) {
+  const c = new THREE.Color(hex);
+  return `rgb(${Math.round(c.r * 255 * k)},${Math.round(c.g * 255 * k)},${Math.round(c.b * 255 * k)})`;
 }

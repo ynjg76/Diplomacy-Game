@@ -53,7 +53,6 @@ export function Found() {
       <TopNav />
       <div className="found">
         <div className="side">
-          <div className="eyebrow">Found your nation</div>
           <h2>Where will your oath be sworn?</h2>
           <div className="step"><span className="n">i.</span><h3>Culture</h3></div>
           <div className="cultures">

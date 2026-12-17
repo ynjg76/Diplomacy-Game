@@ -29,6 +29,7 @@ export function Play() {
   const [flat, setFlat] = useState(false);
   const [mPanel, setMPanel] = useState<'left' | 'right'>('left');
   const [hover, setHover] = useState<{ r: number; x: number; y: number } | null>(null);
+  const hoverR = hover?.r ?? null;
   const [menu, setMenu] = useState(false);
   const [openDm, setOpenDm] = useState<number | null>(null);
   const [replay, setReplay] = useState<DayReport | null>(null);
@@ -72,7 +73,17 @@ export function Play() {
       } catch (e: any) { toast(e.message); }
     }, 350);
   };
-  const setOrder = (o: Order) => { const n = new Map(orders); n.set(o.unit, o); commit(n); };
+  const [lastSet, setLastSet] = useState<{ text: string; at: number } | null>(null);
+  /** Record an order, then move straight on to the next unit that still needs one. */
+  const setOrder = (o: Order, advance = true) => {
+    const next = new Map(orders); next.set(o.unit, o); commit(next);
+    const u = unitAt.get(o.unit);
+    if (u) setLastSet({ text: describeOrder(map, o, u.type), at: Date.now() });
+    if (!advance) return;
+    const todo = myUnits.find((x) => !next.has(x.region) && x.region !== o.unit);
+    if (todo) { setSelected(todo.region); setMode('move'); setHelper(null); g.current?.flyTo(todo.region); }
+    else finish();
+  };
   const doUndo = () => { const prev = undo[undo.length - 1]; if (!prev) return; setUndo(undo.slice(0, -1)); setOrders(prev); clearTimeout(saveTimer.current); api.call('setOrders', { orders: [...prev.values()] }).catch(() => {}); };
   const lastSel = useRef<number | null>(null);
   const finish = () => { if (selected !== null) lastSel.current = selected; setSelected(null); setMode(null); setHelper(null); };
@@ -118,10 +129,21 @@ export function Play() {
       arrows = replay.results.filter((r) => r.order.kind !== 'hold' && r.nation > 0).map((r) => toArrow(r.order, nation(r.nation)?.color ?? INK, !r.success));
     } else {
       arrows = [...orders.values()].map((o) => toArrow(o, INK, false));
-      if (sel && mode === 'support' && helper !== null) arrows.push({ kind: 'support', from: sel.region, to: helper, color: '#b08a3e', faint: true });
+      // the order being edited is drawn as a preview, following the cursor over legal targets
+      const hr = hoverR !== null && targets.includes(hoverR) ? hoverR : null;
+      const accent = '#2c5a78';
+      const pv: Arrow[] = [];
+      if (sel && mode === 'move' && hr !== null) pv.push({ kind: 'move', from: sel.region, to: hr, color: accent });
+      if (sel && mode === 'support' && helper === null && hr !== null) pv.push({ kind: 'support', from: sel.region, to: hr, color: accent, faint: true });
+      if (sel && mode === 'support' && helper !== null) {
+        if (hr !== null && hr !== helper) pv.push({ kind: 'move', from: helper, to: hr, color: accent, faint: true }, { kind: 'support', from: sel.region, to: hr, via: helper, color: accent });
+        else pv.push({ kind: 'support', from: sel.region, to: helper, color: accent, faint: hr === null });
+      }
+      if (sel && mode === 'convoy' && helper !== null && hr !== null) pv.push({ kind: 'convoy', from: helper, to: hr, color: accent });
+      if (pv.length && sel) arrows = [...arrows.filter((a) => a.from !== sel.region), ...pv];
     }
     g.current.setArrows(arrows);
-  }, [orders, replay, sel, mode, helper]);
+  }, [orders, replay, sel, mode, helper, hoverR, targets]);
 
   const onRegionClick = (r: number) => {
     setRegion(r);
@@ -129,16 +151,16 @@ export function Play() {
     const u = unitAt.get(r);
     if (sel && mode) {
       if (mode === 'move') {
-        if (targets.includes(r)) { setOrder({ kind: 'move', unit: sel.region, to: r }); finish(); return; }
+        if (targets.includes(r)) { setOrder({ kind: 'move', unit: sel.region, to: r }); return; }
       } else if (mode === 'support') {
         if (helper === null) { if (targets.includes(r)) { setHelper(r); return; } }
         else if (targets.includes(r)) {
           setOrder(r === helper ? { kind: 'support', unit: sel.region, target: helper } : { kind: 'support', unit: sel.region, target: helper, to: r });
-          finish(); return;
+          return;
         }
       } else if (mode === 'convoy') {
         if (helper === null) { if (targets.includes(r)) { setHelper(r); return; } }
-        else if (targets.includes(r)) { setOrder({ kind: 'convoy', unit: sel.region, target: helper, to: r }); finish(); return; }
+        else if (targets.includes(r)) { setOrder({ kind: 'convoy', unit: sel.region, target: helper, to: r }); return; }
       }
     }
     if (u && u.nation === myId) { setSelected(r); setMode('move'); setHelper(null); return; }
@@ -148,7 +170,7 @@ export function Play() {
   const onDrag = (from: number, to: number) => {
     const u = unitAt.get(from);
     if (!u || u.nation !== myId) return;
-    if (moveTargets(map, u, units).includes(to)) { setOrder({ kind: 'move', unit: from, to }); finish(); }
+    if (moveTargets(map, u, units).includes(to)) { setOrder({ kind: 'move', unit: from, to }, false); }
     else toast('That unit cannot reach there.');
   };
   // handlers read latest state through a ref
@@ -175,7 +197,7 @@ export function Play() {
       else if (key === 'f') toggleFlat();
       else if (key === ' ') { e.preventDefault(); toggleReady(); }
       else if (sel) {
-        if (key === 'h') { setOrder({ kind: 'hold', unit: sel.region }); finish(); }
+        if (key === 'h') setOrder({ kind: 'hold', unit: sel.region });
         if (key === 'm') { setMode('move'); setHelper(null); }
         if (key === 's') { setMode('support'); setHelper(null); }
         if (key === 'c' && sel.type === 'fleet' && map.regions[sel.region].type === 'sea') { setMode('convoy'); setHelper(null); }
@@ -277,6 +299,7 @@ export function Play() {
       <main className="stagewrap">
         <GlobeHost onReady={(v) => {
           g.current = v;
+          v.setMine(n.id);
           v.setWorld(world.owner, world.nations, world.units);
           v.onClick = (r) => handlers.current.onRegionClick(r);
           v.onDrag = (a, b) => handlers.current.onDrag(a, b);
@@ -294,10 +317,13 @@ export function Play() {
         )}
         {hover && hoverRegion && (
           <div className="tooltip" style={{ left: hover.x, top: hover.y }}>
-            <b>{hoverRegion.name}</b> <span className="muted">· {hoverRegion.type === 'sea' ? hoverRegion.terrain === 'deep' ? 'open sea' : 'coastal waters' : hoverRegion.terrain}</span>
-            {hoverRegion.holding && <div>Holding{ownerOf(hover.r) ? ` of ${ownerOf(hover.r)!.name}` : ' · free city'}</div>}
-            {!hoverRegion.holding && ownerOf(hover.r) && <div>Land of {ownerOf(hover.r)!.name}</div>}
-            {hoverUnit && <div>{hoverUnit.nation === 0 ? 'Free-city garrison' : `${cap(hoverUnit.type)} of ${nation(hoverUnit.nation)?.name}`}</div>}
+            <div className="tt-head"><b>{hoverRegion.name}</b><span className="muted">{hoverRegion.type === 'sea' ? hoverRegion.terrain === 'deep' ? 'Open sea' : 'Coastal waters' : cap(hoverRegion.terrain)}{hoverRegion.holding ? ', holding' : ''}</span></div>
+            {ownerOf(hover.r) ? (
+              <div className="tt-owner" style={{ ['--nc' as any]: ownerOf(hover.r)!.color }}>
+                <Flag flag={ownerOf(hover.r)!.flag} width={22} /><span>{ownerOf(hover.r)!.name}</span>{ownerOf(hover.r)!.id === n.id && <span className="pill you">You</span>}
+              </div>
+            ) : hoverRegion.holding ? <div className="tt-owner free">Free city, open to anyone</div> : null}
+            {hoverUnit && <div className="tt-unit"><Icon name={hoverUnit.nation === 0 ? 'holding' : hoverUnit.type} size={14} />{hoverUnit.nation === 0 ? 'Garrison' : `${cap(hoverUnit.type)} of ${hoverUnit.nation === n.id ? 'yours' : nation(hoverUnit.nation)?.name}`}</div>}
           </div>
         )}
         <div className="maptools" role="toolbar" aria-label="Map">
@@ -329,25 +355,47 @@ export function Play() {
           </div>
         )}
         {!replay && (
-          <div className={`commandbar ${sel ? 'active' : ''}`}>
+          <div className={`commandbar ${sel ? 'active' : ''}`} aria-live="polite">
             {sel ? (
               <>
-                <div className="what"><Icon name={sel.type} size={18} /><span><b>{cap(sel.type)} in {map.regions[sel.region].name}</b><small>{barText}</small></span></div>
+                <div className="what">
+                  <span className="unitbadge" style={{ ['--nc' as any]: n.color }}><Icon name={sel.type} size={18} /></span>
+                  <span>
+                    <b>{cap(sel.type)} in {map.regions[sel.region].name}</b>
+                    <small>
+                      {(mode === 'support' || mode === 'convoy') && <span className="stepno">Step {helper === null ? 1 : 2} of 2</span>}
+                      {barText}
+                    </small>
+                  </span>
+                </div>
                 <div className="seg" role="group" aria-label="Order">
                   {([
-                    ['hold', 'Hold', 'H', () => { setOrder({ kind: 'hold', unit: sel.region }); finish(); }],
+                    ['hold', 'Hold', 'H', () => setOrder({ kind: 'hold', unit: sel.region })],
                     ['move', 'Move', 'M', () => { setMode('move'); setHelper(null); }],
                     ['support', 'Support', 'S', () => { setMode('support'); setHelper(null); }],
                     ...(sel.type === 'fleet' && map.regions[sel.region].type === 'sea' ? [['convoy', 'Convoy', 'C', () => { setMode('convoy'); setHelper(null); }]] : []),
                   ] as [string, string, string, () => void][]).map(([k, label, key, fn]) => (
-                    <button key={k} className={mode === k ? 'on' : ''} onClick={fn} title={`${label} (${key})`}><Icon name={k} size={16} />{label}</button>
+                    <button key={k} className={mode === k ? 'on' : ''} onClick={fn} title={`${label} (${key})`} aria-pressed={mode === k}>
+                      <Icon name={k} size={16} />{label}<span className="kbd">{key}</span>
+                    </button>
                   ))}
                 </div>
-                <button className="close" onClick={finish} aria-label="Done with this unit (Esc)"><Icon name="x" size={16} /></button>
+                <button className="close" onClick={finish} title="Done (Esc)" aria-label="Done with this unit"><Icon name="x" size={16} /></button>
               </>
             ) : (
-              <div className="what"><Icon name="scroll" size={18} /><span><small>{barText}</small></span></div>
+              <>
+                <div className="what">
+                  <span className="unitbadge idle"><Icon name={missing ? 'legion' : 'seal'} size={18} /></span>
+                  <span>
+                    <b>{missing ? `${missing} of ${myUnits.length} units still need orders` : myUnits.length ? 'Every unit has an order' : 'No units on the board'}</b>
+                    <small>{lastSet && Date.now() - lastSet.at < 6000 ? `Order set: ${lastSet.text}.` : missing ? 'Click one of your units on the map, or press Tab to start with the first.' : my.ready ? 'Your orders are sealed. You can still change them until the tick.' : 'Seal your orders when you are happy with them.'}</small>
+                  </span>
+                </div>
+                {missing > 0 && <button className="btn small primary" onClick={() => { const u = myUnits.find((x) => !orders.has(x.region)); if (u) { setSelected(u.region); setMode('move'); setHelper(null); g.current?.flyTo(u.region); } }}>Give orders</button>}
+                {missing === 0 && !my.ready && myUnits.length > 0 && <button className="btn small primary" onClick={toggleReady}>Seal my orders</button>}
+              </>
             )}
+            {undo.length > 0 && <button className="btn small ghost undo" onClick={doUndo} title="Undo (Z)"><Icon name="history" size={14} />Undo</button>}
           </div>
         )}
       </main>
