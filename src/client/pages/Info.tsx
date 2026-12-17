@@ -65,8 +65,8 @@ export function NationPage({ id }: { id: number }) {
         <div style={{ display: 'flex', gap: '1.6rem', alignItems: 'center', marginTop: '1rem' }}>
           <Flag flag={n.flag} width={150} />
           <div>
-            <div className="eyebrow">{c?.name} nation · founded day {n.foundedDay}{n.bot ? ' · computer-run' : n.ownerName ? ` · led by ${n.ownerName}` : ''}</div>
-            <h1 style={{ fontSize: '3rem', margin: '0.3rem 0' }}>{n.name}</h1>
+            <h1 style={{ fontSize: '3rem', margin: '0 0 0.3rem' }}>{n.name}</h1>
+            <p className="muted" style={{ margin: '0 0 0.4rem' }}>{c?.name} nation, founded day {n.foundedDay}{n.bot ? ', computer-run' : n.ownerName ? `, led by ${n.ownerName}` : ''}</p>
             {n.motto && <p style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: '1.2rem', margin: 0 }}>“{n.motto}”</p>}
             <p className="muted" style={{ margin: '0.4rem 0 0' }}>{n.status !== 'active' ? `This nation is ${n.status}.` : `${n.holdings} holdings · ${n.units} units${co ? ` · member of ${co.name}` : ''}`}</p>
           </div>
