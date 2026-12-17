@@ -29,7 +29,9 @@ Other commands:
 
 | Command | What it does |
 | --- | --- |
-| `npm test` | Rules engine tests (Vitest) |
+| `npm test` | Rules engine and game tests (Vitest). Set `TEST_DATABASE_URL` to a scratch Postgres with the migrations applied to also test storage |
+| `npm run build:edge` | Bundle the Edge Function into `supabase/functions/game/index.ts` |
+| `npm run build:map` | Regenerate `src/client/public/map.json` after changing the map generator |
 | `npm run typecheck` | TypeScript check of everything |
 | `npm run build:demo` | Single-file offline demo in `dist-demo/index.html` (the whole game runs in the browser, saved in localStorage) |
 
@@ -41,6 +43,51 @@ Orders resolve once a day at **20:00 UTC** by default. To test without waiting:
 - Or run a fast test world: `TICK_EVERY_MINUTES=5 npm start`.
 - The admin can also change the schedule from the gear menu.
 
+## Hosted version: GitHub Pages + Supabase
+
+The public site is a static build on **GitHub Pages**. Logins use **Supabase Auth**, and the game
+API runs as a **Supabase Edge Function** (`game`) that keeps the world in Supabase Postgres.
+
+```
+browser (GitHub Pages)  ──sign-in──▶  Supabase Auth
+        │  access token
+        └──game actions──▶  Edge Function "game"  ──▶  Postgres, schema oathbound
+                                     ▲
+                 pg_cron every 5 min ┘ (resolves the day on time)
+```
+
+- Supabase project: `oathbound` (ref `yjnihxruekwfbwmamzna`).
+- Tables: `supabase/migrations/`. They live in the private schema `oathbound`: not exposed through
+  the Supabase Data API, row level security on with no policies. Only the game API touches them.
+- Function source: `src/edge/game.ts`; `npm run build:edge` bundles it with the shared game code
+  into `supabase/functions/game/index.ts`. Each write takes a per-world advisory lock, so players
+  acting at the same moment never overwrite each other. The first call creates the world.
+- Workflows: `.github/workflows/pages.yml` publishes the site on every push to `main`;
+  `.github/workflows/edge-function.yml` redeploys the function when a `SUPABASE_ACCESS_TOKEN`
+  repository secret is set.
+
+### One-time setup
+
+1. GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
+2. Supabase: **Authentication → URL Configuration**: set **Site URL** to the Pages address
+   (e.g. `https://ynjg76.github.io/Diplomacy-Game/`) and add it under **Redirect URLs**.
+   Confirmation, password-reset and Google/Discord links return there.
+3. Optional, so function changes deploy automatically: create a token at supabase.com → Account →
+   Access Tokens and add it as repository secret `SUPABASE_ACCESS_TOKEN`.
+4. Optional, Google / Discord sign-in: create an OAuth app with the provider (callback URL
+   `https://yjnihxruekwfbwmamzna.supabase.co/auth/v1/callback`), paste its client ID and secret
+   in Supabase **Authentication → Sign In / Providers**, then add a repository variable
+   `AUTH_PROVIDERS` = `google,discord` (or one of them) so the buttons appear.
+5. For real email volume, set up custom SMTP in Supabase (the built-in sender is rate-limited
+   and meant for testing).
+
+### Running the Node server against Supabase
+
+Copy `.env.example` to `.env`. `SUPABASE_URL` + `SUPABASE_PUBLISHABLE_KEY` switch logins to
+Supabase Auth; `DATABASE_URL` (Project Settings → Database → connection string, session pooler)
+switches storage to Postgres. Set the matching `VITE_*` values so the website uses Supabase too.
+Don't run the Node server and the Edge Function against the same world at the same time.
+
 ### Settings (environment variables)
 
 | Variable | Default | Meaning |
@@ -51,14 +98,17 @@ Orders resolve once a day at **20:00 UTC** by default. To test without waiting:
 | `OPEN_TICK` | `1` | `1` lets any player use "Resolve now"; `0` admin only |
 | `BOTS` | `16` | Computer-run nations seeded into a brand-new world |
 | `MAP_SEED` | `7031` | Planet seed. Changing it needs a fresh world |
-| `DATA_DIR` | `./data` | Where `world.json` is kept |
+| `DATA_DIR` | `./data` | Where `world.json` is kept (when `DATABASE_URL` is empty) |
+| `DATABASE_URL` | empty | Postgres connection string; keeps the world in Supabase instead of `world.json` |
+| `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | empty | Logins through Supabase Auth instead of local accounts |
+| `WORLD_ID` | `main` | Which world row to use in Postgres |
 
 To start the world over, stop the server and delete `data/world.json`.
 
 ## What works
 
 - **Landing page** with the live globe showing today's real borders and units, a countdown to the tick, live counts and the latest chronicle headlines.
-- **Accounts**: sign up, log in, log out (scrypt-hashed passwords, httpOnly session cookie, rate-limited).
+- **Accounts**: Supabase Auth on the hosted site (email + password with confirmation and reset emails; Google and Discord ready to switch on); new players pick a ruler's name. Without Supabase settings the server falls back to its own accounts (scrypt-hashed passwords, httpOnly cookie).
 - **Found a nation**: seven cultures, starting spots offered in your culture's homeland and kept away from other nations, preset or custom name, motto, colour, and a flag built from heraldic parts (division, tinctures, charge).
 - **The planet**: about 2,200 regions generated from a seed (land, sea, coasts, ice caps, terrain, ~190 holdings, five continents plus isles, seven culture homelands), with generated names and lore lines. Borders are domain-warped so coasts look natural.
 - **3D globe and flat atlas map** (press F): painted atlas texture with hatched mountains, stippled forests and coastal contour lines; watercolour territory washes; ink borders; region labels that appear as you zoom; carved-token units; order arrows; soft day–night terminator.
@@ -74,7 +124,7 @@ To start the world over, stop the server and delete `data/world.json`.
 ## Defaults I chose (change any of them)
 
 - **Stack**: a single TypeScript package (Vite + React + three.js, Express) instead of Next.js + Supabase, so it runs locally with one command and no accounts. All game logic lives in `src/shared/` as plain functions over a JSON world, so moving storage to Postgres/Supabase later only touches the server.
-- **Storage**: the server keeps the world in `data/world.json` (written atomically). Fine for a prototype and a few hundred players; swap for a database before launch.
+- **Storage**: Supabase Postgres on the hosted version. The core world is one JSONB row; players, chat and daily reports are rows of their own. Each Edge Function request loads the last 40 days of reports and 1,500 chat messages, which is fine for hundreds of players; a bigger world would need per-table queries.
 - **World size**: about 2,200 regions with ~190 holdings, room for roughly 50–60 nations of 3 holdings each. The plan's 5,000-region world needs the staged opening and tiled map data.
 - **Bots**: 16 computer-run nations so the world isn't empty. They are not protected and fair game for newcomers' neighbours after protection.
 - **Retreat default**: the empty neighbour closest to home; two units retreating into the same region both disband.
@@ -84,10 +134,10 @@ To start the world over, stop the server and delete `data/world.json`.
 
 ## Not built yet
 
-- Email (verification, password reset, daily results, reminders) and Google / Discord sign-in: need a mail service and OAuth apps.
+- Daily-results and reminder emails. Google / Discord sign-in need OAuth apps (see setup above).
 - Eras and rankings, pacts, the tutorial world, sound, browser notifications.
 - Levels of detail / tiled map for 5,000+ regions, staged opening of new coasts.
-- Moderation tools (report, mute), and a real database.
+- Moderation tools (report, mute).
 - Phone layout works but is basic.
 
 ## Code map
@@ -95,8 +145,11 @@ To start the world over, stop the server and delete `data/world.json`.
 ```
 src/shared/   mapgen.ts (planet), names.ts (cultures, names, lore), engine.ts (adjudicator),
               rules.ts (legal orders), game.ts (accounts, world, tick, chat), bots.ts
-src/server/   index.ts (Express API, scheduler, persistence)
-src/client/   main.tsx, state.tsx, api.ts, demo.ts (in-browser backend),
+src/server/   index.ts (Express API, scheduler), store.ts / pgstore.ts (file or Postgres),
+              auth.ts (Supabase token check), rpc.ts (shared by server and Edge Function)
+src/edge/     game.ts (Supabase Edge Function)
+supabase/     migrations/, functions/game/ (generated bundle)
+src/client/   main.tsx, state.tsx, api.ts, supa.ts (Supabase Auth), demo.ts (in-browser backend),
               globe/ (three.js globe + painted texture), pages/, components/
 test/         engine tests
 ```
