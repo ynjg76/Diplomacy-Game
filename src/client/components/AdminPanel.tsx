@@ -95,7 +95,7 @@ export function AdminPanel({ region, onClose, onChanged }: { region: number | nu
                 {active.filter((n) => !n.bot).map((n) => <option key={n.id} value={n.id}>{n.name}{n.protectedUntil > ov.day ? ` (until day ${n.protectedUntil})` : ''}</option>)}
               </select>
               <button className="btn small" disabled={busy || !protNation} onClick={() => run('adminSetProtection', { nation: protNation, days: 0 }, () => 'Protection ended.')}>End now</button>
-              <button className="btn small" disabled={busy || !protNation} onClick={() => run('adminSetProtection', { nation: protNation, days: 14 }, (x) => `Protected until day ${x.protectedUntil}.`)}>+14 days</button>
+              <button className="btn small" disabled={busy || !protNation} onClick={() => run('adminSetProtection', { nation: protNation, days: 3 }, (x) => `Protected until day ${x.protectedUntil}.`)}>+3 days</button>
             </div>
           </section>
 

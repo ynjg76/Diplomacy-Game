@@ -4,6 +4,7 @@ import { Flag, Icon } from './Art.tsx';
 import type { Order, Unit } from '../../shared/engine.ts';
 import type { DayReport, Standing } from '../../shared/game.ts';
 import { adjacentFor } from '../../shared/mapgen.ts';
+import { orderWarnings } from '../../shared/rules.ts';
 import { cultureById } from '../../shared/names.ts';
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -30,6 +31,7 @@ export function OrdersTab({ my, units, orders, selected, world, onSelect, onHold
   const freeHomes = n.home.filter((h) => world.owner[h] === n.id);
   const balance = my.musterBalance ?? 0;
   const done = units.filter((u) => orders.has(u.region)).length;
+  const warnings = orderWarnings(map, n.id, world.units, orders);
   return (
     <div className="orders-panel">
       <header className="op-head">
@@ -50,6 +52,7 @@ export function OrdersTab({ my, units, orders, selected, world, onSelect, onHold
                 <span className="body">
                   <b>{cap(u.type)} in {name(u.region)}</b>
                   <span className="ord">{o ? <><Icon name={o.kind} size={14} />{text(o)}</> : <span className="muted">No order yet, will hold</span>}</span>
+                  {warnings.has(u.region) && <span className="owarn" role="note">{warnings.get(u.region)}</span>}
                 </span>
               </button>
               {o && <button className="clear" onClick={() => onClear(u.region)} aria-label={`Clear the order for ${name(u.region)}`} title="Clear order"><Icon name="x" size={14} /></button>}
@@ -187,7 +190,7 @@ export function HistoryTab({ myId, replay, onReplay }: { myId: number; replay: D
                 <ul>{r.headlines.map((h, i) => <li key={i}>{h}</li>)}</ul>
                 {mine.length > 0 && <>
                   <div className="eyebrow" style={{ padding: '0 0.6rem' }}>Your orders</div>
-                  <ul>{mine.map((x, i) => <li key={i} className={x.success ? 'result-ok' : 'result-bad'}>{x.text}{x.success ? '' : ` (${x.note ?? 'failed'})`}</li>)}</ul>
+                  <ul>{mine.map((x, i) => <li key={i} className={x.success ? 'result-ok' : 'result-bad'}>{x.text}{x.success ? '' : <span className="why"> ({x.why ?? x.note ?? 'failed'})</span>}</li>)}</ul>
                 </>}
                 {lost.length > 0 && <ul>{lost.map((d, i) => <li key={i} className="result-bad">Your {d.unit.type} in {map.regions[d.unit.region].name} was driven out{d.to !== null ? ` to ${map.regions[d.to].name}` : ' and disbanded'}.</li>)}</ul>}
                 <div style={{ padding: '0 0.6rem 0.6rem' }}><button className="btn small" onClick={() => onReplay(r)}>Replay on the map</button></div>

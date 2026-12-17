@@ -4,12 +4,12 @@
 import type { GameMap, UnitType } from './mapgen.ts';
 import { adjacentFor } from './mapgen.ts';
 import { adjudicate, type Order, type OrderResult, type Unit } from './engine.ts';
-import { bfs, checkOrder, describeOrder, type Ctx } from './rules.ts';
+import { bfs, checkOrder, describeOrder, explainFailure, type Ctx } from './rules.ts';
 import { CULTURES, cultureById } from './names.ts';
 import { mulberry32, pick, shuffle } from './rng.ts';
 import { botOrders } from './bots.ts';
 
-export const PROTECTION_DAYS = 14;
+export const PROTECTION_DAYS = 3;
 export const DORMANT_AFTER = 7;
 export const MUSTER_EVERY = 7;
 
@@ -27,7 +27,8 @@ export interface Capture { region: number; from: number; to: number }
 export interface DayReport {
   day: number; resolvedAt: number; muster: boolean;
   before: Unit[]; after: Unit[];
-  results: (OrderResult & { text: string })[];
+  /** why: a plain-language reason a failed order failed (reports from before it was added lack it). */
+  results: (OrderResult & { text: string; why?: string })[];
   dislodged: { unit: Unit; to: number | null }[];
   captures: Capture[]; built: Unit[]; disbanded: Unit[];
   headlines: string[];
@@ -443,7 +444,7 @@ export class Game {
     }
 
     // 8. headlines
-    const results = adj.results.map((r) => ({ ...r, text: describeOrder(map, r.order, r.nation === 0 ? 'garrison' : r.type) }));
+    const results = adj.results.map((r) => ({ ...r, text: describeOrder(map, r.order, r.nation === 0 ? 'garrison' : r.type), why: r.nation > 0 ? explainFailure(map, r, all, before) : undefined }));
     const byTaker = new Map<number, Capture[]>();
     for (const c of captures) { if (!byTaker.has(c.to)) byTaker.set(c.to, []); byTaker.get(c.to)!.push(c); }
     const takes: string[] = [];
