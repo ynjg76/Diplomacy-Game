@@ -88,6 +88,7 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--s
 .btn:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--sea); outline-offset: 2px; }
 label { display: block; font-size: 0.86rem; font-weight: 600; color: var(--ink-2); margin: 1rem 0 0.35rem; }
 .error { color: var(--oxblood); font-size: 0.9rem; margin-top: 0.7rem; }
+.notice { color: var(--ink-2); background: var(--sea-wash); border-left: 3px solid var(--sea); border-radius: var(--r-sm); padding: 0.6rem 0.8rem; font-size: 0.9rem; margin: 0.9rem 0 0; }
 
 /* ---------- cards ---------- */
 .card { background: var(--paper); border: 1px solid var(--rule); border-radius: var(--r-lg); padding: 1.4rem 1.5rem; box-shadow: var(--lift); position: relative; }

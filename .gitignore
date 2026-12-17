@@ -3,3 +3,9 @@ dist
 data
 *.log
 dist-demo
+build
+.env
+.env.*
+!.env.example
+supabase/.temp
+supabase/.branches

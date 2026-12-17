@@ -1,0 +1,6 @@
+# Minimal Supabase CLI config for deploying the game API.
+project_id = "oathbound"
+
+[functions.game]
+# The function checks player tokens itself, and anonymous visitors may read the world.
+verify_jwt = false

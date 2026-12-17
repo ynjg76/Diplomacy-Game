@@ -4,6 +4,8 @@ import { buildRaster, type GameMap } from '../shared/mapgen.ts';
 
 export interface Api {
   demo: boolean;
+  /** Present when logins go through Supabase Auth. */
+  auth?: import('./supa.ts').AuthExtras;
   call<T = any>(method: string, args?: any): Promise<T>;
   loadMap(): Promise<GameMap>;
 }
@@ -39,6 +41,12 @@ export async function makeApi(): Promise<Api> {
   if (import.meta.env.VITE_DEMO) {
     const { LocalApi } = await import('./demo.ts');
     return new LocalApi();
+  }
+  const env = import.meta.env;
+  if (env.VITE_SUPABASE_URL) {
+    const { SupabaseApi } = await import('./supa.ts');
+    const providers = String(env.VITE_AUTH_PROVIDERS || '').split(',').map((s: string) => s.trim()).filter((s: string) => s === 'google' || s === 'discord');
+    return new SupabaseApi(env.VITE_SUPABASE_URL, env.VITE_SUPABASE_PUBLISHABLE_KEY, env.VITE_API_BASE || '/api/rpc', env.VITE_MAP_URL || '/api/map', providers as any);
   }
   return new HttpApi();
 }
