@@ -27,6 +27,7 @@ export function Play() {
   const [leftOpen, setLeftOpen] = useState(() => prefs.get('ob-left-open') !== '0');
   const [rightOpen, setRightOpen] = useState(() => prefs.get('ob-right-open') !== '0');
   const [flat, setFlat] = useState(false);
+  const [mPanel, setMPanel] = useState<'left' | 'right'>('left');
   const [hover, setHover] = useState<{ r: number; x: number; y: number } | null>(null);
   const [menu, setMenu] = useState(false);
   const [openDm, setOpenDm] = useState<number | null>(null);
@@ -227,12 +228,12 @@ export function Play() {
   else if (sel) barText = describeOrder(map, orders.get(sel.region) ?? { kind: 'hold', unit: sel.region }, sel.type);
 
   return (
-    <div className={`game ${leftOpen ? '' : 'left-closed'} ${rightOpen ? '' : 'right-closed'}`}>
+    <div className={`game ${leftOpen ? '' : 'left-closed'} ${rightOpen ? '' : 'right-closed'} m-${mPanel}`}>
       <header className="topbar">
         <a className="brand" href="#/"><Seal size={26} /><span className="hide-sm">Oathbound</span></a>
         <div className="sep" />
         <Flag flag={n.flag} width={30} />
-        <div className="stat"><small>Nation</small><span style={{ fontFamily: 'var(--serif)', fontWeight: 600 }}>{n.name}</span></div>
+        <div className="stat hide-sm"><small>Nation</small><span style={{ fontFamily: 'var(--serif)', fontWeight: 600 }}>{n.name}</span></div>
         <div className="stat"><small>Day</small><span>{world.day}</span></div>
         <div className={`stat ${left_ms < 3600000 ? 'urgent' : ''}`}><small>Tick in</small><span>{fmtCountdown(left_ms)}</span></div>
         <div className="stat hide-sm"><small>Muster</small><span>{world.daysToMuster === 0 ? 'today' : `${world.daysToMuster}d`}</span></div>
@@ -345,6 +346,10 @@ export function Play() {
       <footer className="orderbar">
         <Icon name={mode ?? 'scroll'} />
         <div className="text">{barText}</div>
+        <span className="show-sm" style={{ gap: 6 }}>
+          <button className={`btn small ${mPanel === 'left' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('left'); setLeftOpen(true); }}>Orders</button>
+          <button className={`btn small ${mPanel === 'right' ? 'primary' : 'ghost'}`} onClick={() => { setMPanel('right'); setRightOpen(true); }}>Chat{my.unread ? ` (${my.unread})` : ''}</button>
+        </span>
         <span className="muted hide-sm" style={{ fontSize: '0.8rem' }}>
           <span className="kbd">Tab</span> next unit · <span className="kbd">H</span><span className="kbd">M</span><span className="kbd">S</span><span className="kbd">C</span> orders · <span className="kbd">Z</span> undo · <span className="kbd">F</span> flat map · <span className="kbd">Space</span> seal
         </span>
