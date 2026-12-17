@@ -27,6 +27,7 @@ export function Icon({ name, size = 18 }: { name: string; size?: number }) {
     case 'seal': return <svg {...s}><g {...P}><path d="M12 6l1.5 3.5L17 10l-2.6 2.4.7 3.6L12 14.3 8.9 16l.7-3.6L7 10l3.5-.5z" /></g></svg>;
     case 'home': return <svg {...s}><g {...P}><path d="M4 11l8-7 8 7v9H4z" /><path d="M10 20v-5h4v5" /></g></svg>;
     case 'history': return <svg {...s}><g {...P}><path d="M4 12a8 8 0 108-8 8 8 0 00-6 2.7L4 9" /><path d="M4 4v5h5M12 8v4l3 2" /></g></svg>;
+    case 'book': return <svg {...s}><g {...P}><path d="M12 6c-2-1.5-5-2-8-1.5V19c3-.5 6 0 8 1.5 2-1.5 5-2 8-1.5V4.5C17 4 14 4.5 12 6z" /><path d="M12 6v14.5" /></g></svg>;
     case 'x': return <svg {...s}><g {...P}><path d="M6 6l12 12M18 6L6 18" /></g></svg>;
     default: return null;
   }

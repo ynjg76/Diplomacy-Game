@@ -16,7 +16,7 @@ export function TopNav() {
       <a className="brand" href="#/"><Seal size={30} /> Oathbound</a>
       <nav>
         <a className="navlink" href="#/chronicle">Chronicle</a>
-        <a className="navlink" href="#/rules">How to play</a>
+        <a className="navlink" href="#/manual">Game Manual</a>
         {me ? (
           <>
             <a href="#/play">{me.nationId ? 'Your nation' : 'Found a nation'}</a>

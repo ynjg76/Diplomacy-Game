@@ -56,7 +56,7 @@ export function Landing() {
           </p>
           <div className="ctas enter" style={d(780)}>
             <button className="btn primary big" onClick={play}>{cta}</button>
-            <a className="btn big ghost" href="#/rules">Read the rules</a>
+            <a className="btn big ghost" href="#/manual">Read the Game Manual</a>
           </div>
           {world && tickAt && (
             <div className="clock enter" style={d(960)}>
@@ -148,7 +148,7 @@ export function Landing() {
       <footer className="footer">
         <span>Oathbound prototype. An original world with placeholder names.</span>
         <span className="grow" />
-        <a href="#/rules">How to play</a>
+        <a href="#/manual">Game Manual</a>
         <a href="#/chronicle">Chronicle</a>
         {!me && <a href="#/login">Log in</a>}
       </footer>
