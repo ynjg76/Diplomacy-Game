@@ -105,7 +105,7 @@ export class Game {
   async signup(_t: string | undefined, a: { username: string; email: string; password: string }) {
     const username = String(a.username || '').trim();
     const email = String(a.email || '').trim().toLowerCase();
-    if (!/^[\w .-]{3,24}$/.test(username)) fail('Usernames are 3 to 24 letters, numbers, spaces, dots or dashes.');
+    if (!/^[\w .-]{2,24}$/.test(username)) fail('Usernames are 2 to 24 letters, numbers, spaces, dots or dashes.');
     if (!/^\S+@\S+\.\S+$/.test(email)) fail('That email address does not look right.');
     if (String(a.password || '').length < 8) fail('Passwords need at least 8 characters.');
     if (this.db.users.some((u) => u.email === email)) fail('An account with that email already exists.');

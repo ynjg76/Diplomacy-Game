@@ -8,7 +8,7 @@ This is a working prototype of the plan in the project's plan doc. "Oathbound" a
 
 ## Run it locally
 
-You need **Node.js 22.6 or newer** (`node -v`).
+You need **Node.js 20 or newer** (`node -v`).
 
 ```bash
 npm install
