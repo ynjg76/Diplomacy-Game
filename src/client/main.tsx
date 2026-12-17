@@ -8,7 +8,9 @@ import { Landing } from './pages/Landing.tsx';
 import { Auth, ChooseName, ResetPassword } from './pages/Auth.tsx';
 import { Found } from './pages/Found.tsx';
 import { Play } from './pages/Play.tsx';
-import { Chronicle, NationPage, Rules } from './pages/Info.tsx';
+import { Chronicle, NationPage } from './pages/Info.tsx';
+import { ManualPage } from './components/Manual.tsx';
+import { TopNav } from './components/Nav.tsx';
 import { Compass } from './components/Art.tsx';
 
 function Router() {
@@ -23,7 +25,7 @@ function Router() {
   if (route.startsWith('/signup')) return <Auth mode="signup" />;
   if (route.startsWith('/found')) return <Found />;
   if (route.startsWith('/chronicle')) return <Chronicle />;
-  if (route.startsWith('/rules')) return <Rules />;
+  if (route.startsWith('/rules') || route.startsWith('/manual')) return <><TopNav /><ManualPage /></>;
   if (route.startsWith('/nation/')) return <NationPage id={Number(route.split('/')[2])} />;
   return <Landing />;
 }

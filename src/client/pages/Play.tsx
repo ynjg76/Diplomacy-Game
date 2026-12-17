@@ -4,6 +4,7 @@ import { GlobeHost } from '../components/GlobeHost.tsx';
 import { Flag, Icon, Seal } from '../components/Art.tsx';
 import { Chat } from '../components/Chat.tsx';
 import { AdminPanel } from '../components/AdminPanel.tsx';
+import { ManualDrawer } from '../components/Manual.tsx';
 import { OrdersTab, NationsTab, HistoryTab, RegionTab } from '../components/Panels.tsx';
 import type { GlobeView, Arrow } from '../globe/GlobeView.ts';
 import type { Order, Unit } from '../../shared/engine.ts';
@@ -37,6 +38,11 @@ export function Play() {
   const [replay, setReplay] = useState<DayReport | null>(null);
   const [hideProt, setHideProt] = useState(() => !!prefs.get('ob-prot-seen'));
   const [help, setHelp] = useState(false);
+  const [manual, setManual] = useState(false);
+  const [chapter, setChapterState] = useState(() => prefs.get('ob-manual-ch') || 'start');
+  const setChapter = (c: string) => { setChapterState(c); prefs.set('ob-manual-ch', c); };
+  const [tour, setTour] = useState<number | null>(() => (prefs.get('ob-tour') ? null : 0));
+  const endTour = () => { setTour(null); prefs.set('ob-tour', '1'); };
   const saveTimer = useRef<any>(null);
   const loaded = useRef(false);
 
@@ -185,6 +191,9 @@ export function Play() {
       const t = e.target as HTMLElement;
       if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT')) return;
       const key = e.key.toLowerCase();
+      if (key === '?' || (key === '/' && e.shiftKey)) { e.preventDefault(); setManual((m) => !m); return; }
+      if (key === 'escape' && manual) { setManual(false); return; }
+      if (key === 'escape' && tour !== null) { endTour(); return; }
       if (key === 'tab') {
         e.preventDefault();
         if (!myUnits.length) return;
@@ -256,7 +265,10 @@ export function Play() {
         <div className={`daychip ${left_ms < 3600000 ? 'urgent' : ''}`} title={world.daysToMuster === 0 ? 'Muster day: build or disband after this tick' : `Muster in ${world.daysToMuster} days`}>
           <span>Day {world.day}</span><span className="t">{fmtCountdown(left_ms)}</span>
         </div>
-        <button className={`ready ${my.ready ? 'on' : ''}`} onClick={toggleReady} title="Space">
+        <button className={`btn small ghost manualbtn ${manual ? 'on' : ''} ${tour === 4 ? 'beacon' : ''}`} onClick={() => setManual(!manual)} title="Game Manual (?)" aria-expanded={manual}>
+          <Icon name="book" size={16} /><span className="hide-sm">Game Manual</span>
+        </button>
+        <button className={`ready ${my.ready ? 'on' : ''} ${tour === 3 ? 'beacon' : ''}`} onClick={toggleReady} title="Space">
           <span className="seal">{my.ready && <Icon name="seal" size={14} />}</span>{my.ready ? 'Orders sealed' : missing ? `${missing} without orders` : 'Seal my orders'}
         </button>
         <button className="btn small ghost" style={{ width: 36, height: 36, padding: 0, borderRadius: '50%' }} onClick={() => setMenu(!menu)} aria-label="Settings"><Icon name="gear" /></button>
@@ -317,7 +329,7 @@ export function Play() {
           v.setArrows([...orders.values()].map((o) => toArrow(o, INK, false)));
         }} />
         {replay && <div className="banner">Replay of day {replay.day} · <button className="btn small" onClick={() => g.current?.animateFrom(replay.before)}>Play again</button> <button className="btn small ghost" onClick={() => setReplay(null)}>Back to today</button></div>}
-        {!replay && my.protected && !sel && !hideProt && (
+        {!replay && my.protected && !sel && !hideProt && tour === null && (
           <div className="banner">Free cities are fair game. Other players can’t attack you, or be attacked by you, until day {n.protectedUntil}.
             <button className="x" aria-label="Dismiss" onClick={() => { prefs.set('ob-prot-seen', String(n.protectedUntil)); setHideProt(true); }}><Icon name="x" size={14} /></button>
           </div>
@@ -342,6 +354,30 @@ export function Play() {
           <span className="div" />
           <button title="Map key and shortcuts" aria-label="Map key and shortcuts" className={help ? 'on' : ''} onClick={() => setHelp(!help)}><Icon name="info" /></button>
         </div>
+        {tour !== null && !replay && (() => {
+          const steps: [string, string][] = [
+            [`This is ${n.name}`, 'Your units wear a gold ring and your borders glow. Hover any region to see who owns it. The house button on the right always brings you back here.'],
+            ['Give each unit an order', 'Click one of your units. A bar opens at the bottom: Hold, Move, Support or Convoy. To move, click a glowing neighbour or drag the unit onto it.'],
+            ['Take a free city', 'Grey castles are free cities with one guard. Move one unit in and have a second unit support that move. Two beats one, and the city is yours.'],
+            ['Seal your orders', `When every unit has an order, press Seal my orders up here. The day resolves when the countdown ends, for everyone at once.`],
+            ['The manual is always here', 'Open the Game Manual whenever you are unsure. You can also press the ? key. It has every rule and a battle you can try out.'],
+          ];
+          const [title, text] = steps[tour];
+          return (
+            <div className={`tourcard ${tour >= 3 ? 'up' : ''}`} role="dialog" aria-label="Quick tour">
+              <div className="tc-top"><small>{tour + 1} of {steps.length}</small><button className="x" onClick={endTour} aria-label="Skip the tour"><Icon name="x" size={14} /></button></div>
+              <b>{title}</b>
+              <p>{text}</p>
+              <div className="tc-actions">
+                {tour > 0 && <button className="btn small ghost" onClick={() => setTour(tour - 1)}>Back</button>}
+                {tour < steps.length - 1
+                  ? <button className="btn small primary" onClick={() => { const t = tour + 1; setTour(t); if (t === 1 && n.home[0] !== undefined) g.current?.flyTo(n.home[0], 2.2); }}>Next</button>
+                  : <button className="btn small primary" onClick={endTour}>Start playing</button>}
+              </div>
+            </div>
+          );
+        })()}
+        {manual && <ManualDrawer chapter={chapter} setChapter={setChapter} onClose={() => setManual(false)} onTour={() => { setManual(false); setTour(0); if (n.home[0] !== undefined) g.current?.flyTo(n.home[0], 2.5); }} />}
         {help && (
           <div className="helpcard" role="dialog" aria-label="Map key and shortcuts">
             <h4>On the map</h4>
@@ -358,6 +394,7 @@ export function Play() {
               <span className="kbd">Z</span><span>Undo</span>
               <span className="kbd">F</span><span>Globe or flat map</span>
               <span className="kbd">Space</span><span>Seal my orders</span>
+              <span className="kbd">?</span><span>Game Manual</span>
             </div>
           </div>
         )}
