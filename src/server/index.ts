@@ -24,7 +24,7 @@ const SEED = Number(process.env.MAP_SEED || 7031);
 const BOTS = Number(process.env.BOTS ?? 2);
 const [tickH, tickM] = (process.env.TICK_UTC || '20:00').split(':').map(Number);
 const EVERY = Number(process.env.TICK_EVERY_MINUTES || 0);
-const OPEN_TICK = (process.env.OPEN_TICK ?? '1') !== '0';
+const OPEN_TICK = (process.env.OPEN_TICK ?? '0') === '1';
 const DATABASE_URL = process.env.DATABASE_URL || '';
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.SUPABASE_PUBLISHABLE_KEY || process.env.SUPABASE_ANON_KEY || '';

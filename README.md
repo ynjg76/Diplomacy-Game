@@ -39,7 +39,7 @@ Other commands:
 
 Orders resolve once a day at **20:00 UTC** by default. To test without waiting:
 
-- In the game, open the gear menu (top right) and press **Resolve day N now**. By default anyone can do this (`OPEN_TICK=1`); set `OPEN_TICK=0` to limit it to the admin.
+- In the game, open the gear menu (top right) and press **Resolve day N now**. By default only admins can do this; set `OPEN_TICK=1` to let every player use it (admins can also switch it in Admin tools).
 - Or run a fast test world: `TICK_EVERY_MINUTES=5 npm start`.
 - The admin can also change the schedule from the gear menu.
 
@@ -95,7 +95,7 @@ Don't run the Node server and the Edge Function against the same world at the sa
 | `PORT` | `8787` | HTTP port |
 | `TICK_UTC` | `20:00` | Daily tick time in UTC |
 | `TICK_EVERY_MINUTES` | `0` | If above 0, tick every N minutes instead (test worlds) |
-| `OPEN_TICK` | `1` | `1` lets any player use "Resolve now"; `0` admin only |
+| `OPEN_TICK` | `0` | `1` lets any player use "Resolve now"; `0` admin only |
 | `BOTS` | `2` | Computer-run nations seeded into a brand-new world |
 | `MAP_SEED` | `7031` | Planet seed. Changing it needs a fresh world |
 | `DATA_DIR` | `./data` | Where `world.json` is kept (when `DATABASE_URL` is empty) |

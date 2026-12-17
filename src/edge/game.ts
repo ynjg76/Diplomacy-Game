@@ -29,7 +29,7 @@ const sql = connect(Deno.env.get('SUPABASE_DB_URL')!, 3);
 const auth = new SupabaseAuth(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_ANON_KEY')!);
 // Keep only recent history in memory per request; older days stay in the database.
 const LOAD = { messages: 1500, reports: 40 };
-const OPEN_TICK = (Deno.env.get('OPEN_TICK') ?? '1') !== '0';
+const OPEN_TICK = (Deno.env.get('OPEN_TICK') ?? '0') === '1';
 const BOTS = Number(Deno.env.get('BOTS') ?? 2);
 
 const cors = {
