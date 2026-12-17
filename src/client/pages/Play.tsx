@@ -221,7 +221,7 @@ export function Play() {
   const toggleFlat = () => { const f = !flat; setFlat(f); g.current?.setFlat(f); };
   const toggleReady = async () => {
     if (!my?.nation) return;
-    try { const r: any = await api.call('setReady', { ready: !my.ready }); if (r.resolved) { toast(`Everyone sealed their orders. Day ${r.resolved} has been resolved.`); await refreshWorld(); return; } setMy({ ...my, ready: r.ready }); if (r.ready) toast('Sealed. The day resolves at the tick, or as soon as every player has sealed.'); } catch (e: any) { toast(e.message); }
+    try { const r: any = await api.call('setReady', { ready: !my.ready }); if (r.resolved) { toast(`Everyone sealed their orders. Day ${r.resolved} has been resolved.`); await refreshWorld(); return; } setMy({ ...my, ready: r.ready }); refreshWorld(); if (r.ready) toast('Sealed. The day resolves at the tick, or as soon as every player has sealed.'); } catch (e: any) { toast(e.message); }
   };
   const resolveNow = async () => {
     setMenu(false);
@@ -264,6 +264,7 @@ export function Play() {
         <div className="grow" />
         <div className={`daychip ${left_ms < 3600000 ? 'urgent' : ''}`} title={world.daysToMuster === 0 ? 'Muster day: build or disband after this tick' : `Muster in ${world.daysToMuster} days`}>
           <span>Day {world.day}</span><span className="t">{fmtCountdown(left_ms)}</span>
+          {world.stats.players > 0 && <span className="sealedcount" title="Players who have sealed today's orders. The day resolves when everyone has.">{world.stats.sealed}/{world.stats.players} sealed</span>}
         </div>
         <button className={`btn small ghost manualbtn ${manual ? 'on' : ''} ${tour === 4 ? 'beacon' : ''}`} onClick={() => setManual(!manual)} title="Game Manual (?)" aria-expanded={manual}>
           <Icon name="book" size={16} /><span className="hide-sm">Game Manual</span>

@@ -151,6 +151,7 @@ export function NationsTab({ myId, onMessage, onLocate }: { myId: number; onMess
             <small>{n.holdings} holdings · {n.units} units · {n.bot ? 'computer-run' : n.ownerName ?? cultureById(n.culture)?.name}</small>
             <span style={{ display: 'flex', gap: 4, marginTop: 2 }}>
               {!n.bot && world.day < n.protectedUntil && <span className="pill prot">protected</span>}
+              {!n.bot && n.status === 'active' && <span className={`pill ${n.sealed ? 'sealed' : 'unsealed'}`} title={n.sealed ? 'Orders sealed for today' : 'Still writing orders'}>{n.sealed ? 'sealed' : 'not sealed'}</span>}
               {n.coalition && <span className="pill">{world.coalitions.find((c) => c.id === n.coalition)?.name}</span>}
             </span>
           </span>
