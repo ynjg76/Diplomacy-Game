@@ -5,7 +5,8 @@ import type { GameMap } from '../shared/mapgen.ts';
 import type { Game } from '../shared/game.ts';
 
 export type WorldView = ReturnType<Game['world']>;
-export type Me = ReturnType<Game['me']>;
+/** The signed-in player. needsName: signed in with Supabase but has not picked a ruler's name yet. */
+export type Me = (NonNullable<ReturnType<Game['me']>> & { needsName?: boolean; suggested?: string }) | null;
 export type MyState = NonNullable<ReturnType<Game['myState']>>;
 export type PublicNation = WorldView['nations'][number];
 
@@ -26,6 +27,11 @@ export function AppProvider({ api, map, children }: { api: Api; map: GameMap; ch
   const refreshMe = useCallback(async () => setMe(await api.call('me')), [api]);
   const refreshWorld = useCallback(async () => setWorld(await api.call('world')), [api]);
   const toast = useCallback((m: string) => { setMsg(m); setTimeout(() => setMsg((x) => (x === m ? null : x)), 3200); }, []);
+  // Supabase: refresh on sign-in/out; a password-reset link lands on the new-password page
+  useEffect(() => api.auth?.onChange((event) => {
+    if (event === 'PASSWORD_RECOVERY') go('/reset');
+    if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') refreshMe().catch(() => {});
+  }), [api, refreshMe]);
   useEffect(() => {
     refreshMe(); refreshWorld();
     const i = setInterval(refreshWorld, 20000);
