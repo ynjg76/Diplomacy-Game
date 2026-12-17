@@ -1,0 +1,626 @@
+// The whole game service: accounts, the shared world, orders, the daily tick, chat.
+// It works on one plain JSON database object so the same code runs on the Node server
+// (persisted to disk) and in the browser demo (persisted to localStorage).
+import type { GameMap, UnitType } from './mapgen.ts';
+import { adjacentFor } from './mapgen.ts';
+import { adjudicate, type Order, type OrderResult, type Unit } from './engine.ts';
+import { bfs, checkOrder, describeOrder, type Ctx } from './rules.ts';
+import { CULTURES, cultureById } from './names.ts';
+import { mulberry32, pick, shuffle } from './rng.ts';
+import { botOrders } from './bots.ts';
+
+export const PROTECTION_DAYS = 14;
+export const DORMANT_AFTER = 7;
+export const MUSTER_EVERY = 7;
+
+export interface Flag { field: string; division: string; second: string; charge: string; chargeColor: string }
+export interface Nation {
+  id: number; name: string; motto: string; color: string; flag: Flag; culture: string;
+  owner: string | null; bot: boolean; foundedDay: number; status: 'active' | 'dormant' | 'fallen';
+  protectedUntil: number; lastOrdersDay: number; home: number[];
+}
+export interface User { id: string; username: string; email: string; hash: string; isAdmin: boolean; createdAt: number; nationId: number | null }
+export interface Message { id: number; channel: string; from: number; body: string; at: number }
+export interface Coalition { id: number; name: string; color: string; founder: number; members: number[]; invites: number[]; foundedDay: number }
+export interface Standing { retreats: Record<number, number>; builds: { region: number; type: UnitType }[] }
+export interface Capture { region: number; from: number; to: number }
+export interface DayReport {
+  day: number; resolvedAt: number; muster: boolean;
+  before: Unit[]; after: Unit[];
+  results: (OrderResult & { text: string })[];
+  dislodged: { unit: Unit; to: number | null }[];
+  captures: Capture[]; built: Unit[]; disbanded: Unit[];
+  headlines: string[];
+  holdings: Record<number, number>;
+}
+export interface World {
+  day: number; nextTickAt: number; units: Unit[]; owner: number[]; nations: Nation[]; nextNationId: number;
+}
+export interface Db {
+  version: number; mapSeed: number;
+  users: User[]; sessions: Record<string, string>;
+  world: World; orders: Record<number, Order[]>; ready: Record<number, boolean>; standing: Record<number, Standing>;
+  reports: DayReport[]; messages: Message[]; nextMessageId: number; coalitions: Coalition[]; nextCoalitionId: number;
+  reads: Record<string, Record<string, number>>; // userId -> channel -> last read message id
+  settings: { tickHourUtc: number; tickMinuteUtc: number; tickEveryMinutes: number; openTick: boolean };
+}
+
+export interface Deps {
+  now: () => number;
+  hash: (password: string) => Promise<string>;
+  verify: (password: string, hash: string) => Promise<boolean>;
+  token: () => string;
+  save: () => void;
+}
+
+export class GameError extends Error {}
+const fail = (m: string): never => { throw new GameError(m); };
+
+const PIGMENTS = ['#b8862f', '#3f7a6a', '#a3473a', '#3e5486', '#7a5a3a', '#c9a03b', '#6c5a86', '#4f7d3f', '#8a3b5c', '#2f6f86', '#9a6a2a', '#5a6f2f'];
+
+export function newDb(map: GameMap, now: number, settings?: Partial<Db['settings']>): Db {
+  const owner = new Array(map.regions.length).fill(0);
+  const units: Unit[] = map.regions.filter((r) => r.holding).map((r) => ({ region: r.id, nation: 0, type: 'legion' as UnitType }));
+  const db: Db = {
+    version: 1, mapSeed: map.seed, users: [], sessions: {},
+    world: { day: 1, nextTickAt: 0, units, owner, nations: [], nextNationId: 1 },
+    orders: {}, ready: {}, standing: {}, reports: [], messages: [], nextMessageId: 1, coalitions: [], nextCoalitionId: 1, reads: {},
+    settings: { tickHourUtc: 20, tickMinuteUtc: 0, tickEveryMinutes: 0, openTick: true, ...settings },
+  };
+  db.world.nextTickAt = nextTick(db.settings, now);
+  return db;
+}
+
+export function nextTick(s: Db['settings'], now: number): number {
+  if (s.tickEveryMinutes > 0) { const p = s.tickEveryMinutes * 60000; return Math.floor(now / p) * p + p; }
+  const d = new Date(now);
+  const t = Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), s.tickHourUtc, s.tickMinuteUtc);
+  return t > now ? t : t + 86400000;
+}
+
+export class Game {
+  constructor(public db: Db, public map: GameMap, public deps: Deps) {}
+
+  // ---------------- helpers ----------------
+  private get w() { return this.db.world; }
+  nation(id: number) { return this.w.nations.find((n) => n.id === id); }
+  private userBy(token?: string) { const id = token ? this.db.sessions[token] : undefined; return id ? this.db.users.find((u) => u.id === id) : undefined; }
+  private requireUser(token?: string) { return this.userBy(token) ?? fail('Please log in first.'); }
+  private requireNation(token?: string) {
+    const u = this.requireUser(token);
+    const n = u.nationId ? this.nation(u.nationId) : undefined;
+    if (!n || n.status !== 'active') fail('You need a nation first.');
+    return n!;
+  }
+  isProtected(n: Nation | undefined) { return !!n && !n.bot && this.w.day < n.protectedUntil; }
+  shielded = (a: number, b: number) => {
+    if (a <= 0 || b <= 0 || a === b) return false;
+    return this.isProtected(this.nation(a)) || this.isProtected(this.nation(b));
+  };
+  ctx(): Ctx { return { map: this.map, units: this.w.units, owner: this.w.owner, shielded: this.shielded }; }
+  holdingsOf(id: number) { return this.map.regions.filter((r) => r.holding && this.w.owner[r.id] === id).length; }
+  isMusterDay(day = this.w.day) { return day % MUSTER_EVERY === 0; }
+
+  // ---------------- accounts ----------------
+  async signup(_t: string | undefined, a: { username: string; email: string; password: string }) {
+    const username = String(a.username || '').trim();
+    const email = String(a.email || '').trim().toLowerCase();
+    if (!/^[\w .-]{3,24}$/.test(username)) fail('Usernames are 3 to 24 letters, numbers, spaces, dots or dashes.');
+    if (!/^\S+@\S+\.\S+$/.test(email)) fail('That email address does not look right.');
+    if (String(a.password || '').length < 8) fail('Passwords need at least 8 characters.');
+    if (this.db.users.some((u) => u.email === email)) fail('An account with that email already exists.');
+    if (this.db.users.some((u) => u.username.toLowerCase() === username.toLowerCase())) fail('That username is taken.');
+    const user: User = { id: this.deps.token().slice(0, 16), username, email, hash: await this.deps.hash(a.password), isAdmin: this.db.users.length === 0, createdAt: this.deps.now(), nationId: null };
+    this.db.users.push(user);
+    const token = this.deps.token();
+    this.db.sessions[token] = user.id;
+    this.deps.save();
+    return { token, me: this.me(token) };
+  }
+  async login(_t: string | undefined, a: { login: string; password: string }) {
+    const l = String(a.login || '').trim().toLowerCase();
+    const user = this.db.users.find((u) => u.email === l || u.username.toLowerCase() === l);
+    if (!user || !(await this.deps.verify(String(a.password || ''), user.hash))) fail('That email or password is not right.');
+    const token = this.deps.token();
+    this.db.sessions[token] = user!.id;
+    this.deps.save();
+    return { token, me: this.me(token) };
+  }
+  logout(t?: string) { if (t) delete this.db.sessions[t]; this.deps.save(); return { ok: true }; }
+  me(t?: string) {
+    const u = this.userBy(t);
+    if (!u) return null;
+    const n = u.nationId ? this.nation(u.nationId) : undefined;
+    return { id: u.id, username: u.username, email: u.email, isAdmin: u.isAdmin, nationId: n && n.status === 'active' ? n.id : null, pastNation: n && n.status !== 'active' ? n.id : null };
+  }
+
+  // ---------------- public world ----------------
+  world() {
+    const last = this.db.reports[this.db.reports.length - 1];
+    const nations = this.w.nations.map((n) => this.publicNation(n));
+    return {
+      day: this.w.day, nextTickAt: this.w.nextTickAt, now: this.deps.now(), muster: this.isMusterDay(),
+      daysToMuster: (MUSTER_EVERY - (this.w.day % MUSTER_EVERY)) % MUSTER_EVERY,
+      units: this.w.units, owner: this.w.owner, nations,
+      coalitions: this.db.coalitions.map((c) => ({ id: c.id, name: c.name, color: c.color, members: c.members })),
+      stats: {
+        nations: nations.filter((n) => n.status === 'active').length,
+        players: nations.filter((n) => n.status === 'active' && !n.bot).length,
+        battlesYesterday: last ? last.dislodged.length + last.results.filter((r) => r.order.kind === 'move' && !r.success).length : 0,
+        freeCities: this.map.regions.filter((r) => r.holding && this.w.owner[r.id] === 0).length,
+      },
+      headlines: last ? last.headlines.slice(0, 6) : [],
+      lastDay: last ? last.day : 0,
+      settings: { ...this.db.settings },
+    };
+  }
+  publicNation(n: Nation) {
+    return {
+      id: n.id, name: n.name, motto: n.motto, color: n.color, flag: n.flag, culture: n.culture, bot: n.bot, status: n.status,
+      foundedDay: n.foundedDay, protectedUntil: n.protectedUntil, home: n.home,
+      holdings: this.holdingsOf(n.id), units: this.w.units.filter((u) => u.nation === n.id).length,
+      ownerName: n.owner ? this.db.users.find((u) => u.id === n.owner)?.username ?? null : null,
+      coalition: this.db.coalitions.find((c) => c.members.includes(n.id))?.id ?? null,
+    };
+  }
+  nationPage(_t: string | undefined, a: { id: number }) {
+    const n = this.nation(Number(a.id)) ?? fail('No such nation.');
+    const history = this.db.reports.map((r) => ({ day: r.day, holdings: r.holdings[n!.id] ?? 0 }));
+    const events = this.db.reports.flatMap((r) => r.captures.filter((c) => c.from === n!.id || c.to === n!.id).map((c) => ({ day: r.day, ...c }))).slice(-30);
+    return { nation: this.publicNation(n!), history, events, regions: this.w.owner.map((o, i) => (o === n!.id ? i : -1)).filter((i) => i >= 0) };
+  }
+  reports(_t: string | undefined, a: { from?: number }) {
+    const from = Number(a?.from ?? 0);
+    return this.db.reports.filter((r) => r.day >= from).slice(-30);
+  }
+  chronicle() {
+    return this.db.reports.slice().reverse().slice(0, 60).map((r) => ({ day: r.day, resolvedAt: r.resolvedAt, muster: r.muster, headlines: r.headlines }));
+  }
+
+  // ---------------- founding ----------------
+  startSpots(_t: string | undefined, a: { culture: string }) {
+    const c = cultureById(a.culture) ?? fail('Unknown culture.');
+    const occupied = this.w.units.filter((u) => u.nation > 0).map((u) => u.region);
+    const ownedRegions = this.w.owner.map((o, i) => (o > 0 ? i : -1)).filter((i) => i >= 0);
+    const danger = bfs(this.map, [...occupied, ...ownedRegions]);
+    const free = this.map.regions.filter((r) => r.holding && this.w.owner[r.id] === 0 && !this.w.units.some((u) => u.region === r.id && u.nation > 0));
+    const spots = free
+      .filter((r) => danger[r.id] < 0 || danger[r.id] >= 3)
+      .map((r) => ({ r, group: this.startGroup(r.id) }))
+      .filter((s) => s.group.length === 3);
+    const own = spots.filter((s) => s.r.culture === c.id);
+    const list = (own.length ? own : spots).slice();
+    shuffle(mulberry32(this.w.day * 31 + c.id.length), list);
+    return list.slice(0, 6).map((s) => ({ region: s.r.id, name: s.r.name, holdings: s.group, frontier: s.r.culture !== c.id }));
+  }
+  private startGroup(start: number): number[] {
+    const d = bfs(this.map, [start], (r) => this.map.regions[r].type === 'land');
+    const near = this.map.regions
+      .filter((r) => r.holding && r.id !== start && d[r.id] > 0 && d[r.id] <= 3 && this.w.owner[r.id] === 0 && !this.w.units.some((u) => u.region === r.id && u.nation > 0))
+      .sort((a, b) => d[a.id] - d[b.id]);
+    return near.length >= 2 ? [start, near[0].id, near[1].id] : [start];
+  }
+  found(t: string | undefined, a: { culture: string; region: number; name: string; motto?: string; color: string; flag: Flag }) {
+    const user = this.requireUser(t);
+    if (user.nationId && this.nation(user.nationId)?.status === 'active') fail('You already lead a nation.');
+    const nation = this.createNation(a, user.id, false);
+    user.nationId = nation.id;
+    this.deps.save();
+    return { nation: this.publicNation(nation) };
+  }
+  createNation(a: { culture: string; region: number; name: string; motto?: string; color: string; flag: Flag }, owner: string | null, bot: boolean): Nation {
+    const culture = cultureById(a.culture) ?? fail('Unknown culture.');
+    const name = String(a.name || '').trim();
+    if (name.length < 3 || name.length > 32) fail('Nation names are 3 to 32 characters.');
+    if (this.w.nations.some((n) => n.status === 'active' && n.name.toLowerCase() === name.toLowerCase())) fail('A nation with that name already exists.');
+    const spot = this.map.regions[Number(a.region)];
+    if (!spot || !spot.holding || this.w.owner[spot.id] !== 0) fail('That starting spot is no longer free.');
+    const group = this.startGroup(spot.id);
+    if (group.length < 3) fail('That starting spot is no longer free.');
+    const color = /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : culture.pigment;
+    const n: Nation = {
+      id: this.w.nextNationId++, name, motto: String(a.motto || '').slice(0, 60), color, flag: sanitizeFlag(a.flag, color), culture: culture.id,
+      owner, bot, foundedDay: this.w.day, status: 'active', protectedUntil: this.w.day + PROTECTION_DAYS, lastOrdersDay: this.w.day, home: group,
+    };
+    this.w.nations.push(n);
+    this.w.units = this.w.units.filter((u) => !group.includes(u.region));
+    // two legions and, if the nation has a coast, one fleet
+    const coastal = group.slice(1).find((g) => this.map.regions[g].coastal) ?? group.find((g) => this.map.regions[g].coastal);
+    for (const g of group) {
+      this.w.owner[g] = n.id;
+      this.w.units.push({ region: g, nation: n.id, type: g === coastal ? 'fleet' : 'legion' });
+    }
+    this.db.standing[n.id] = { retreats: {}, builds: [] };
+    this.post('world', 0, `${n.name} is founded in ${spot.name}.`);
+    return n;
+  }
+
+  // ---------------- orders ----------------
+  myState(t?: string) {
+    const u = this.userBy(t);
+    if (!u) return null;
+    const n = u.nationId ? this.nation(u.nationId) : undefined;
+    if (!n || n.status !== 'active') return { nation: null, pastNation: n ? this.publicNation(n) : null };
+    const myUnits = this.w.units.filter((x) => x.nation === n.id);
+    const holdings = this.holdingsOf(n.id);
+    return {
+      nation: this.publicNation(n), orders: this.db.orders[n.id] ?? [], ready: !!this.db.ready[n.id],
+      standing: this.db.standing[n.id] ?? { retreats: {}, builds: [] }, protected: this.isProtected(n),
+      musterBalance: holdings - myUnits.length,
+      unread: this.unread(u.id, n.id),
+    };
+  }
+  setOrders(t: string | undefined, a: { orders: Order[] }) {
+    const n = this.requireNation(t);
+    const ctx = this.ctx();
+    const clean: Order[] = [];
+    const errors: { unit: number; error: string }[] = [];
+    const seen = new Set<number>();
+    for (const raw of a.orders || []) {
+      const o = normalizeOrder(raw);
+      if (!o || seen.has(o.unit)) continue;
+      const err = checkOrder(ctx, n.id, o);
+      if (err) errors.push({ unit: o.unit, error: err });
+      else { clean.push(o); seen.add(o.unit); }
+    }
+    this.db.orders[n.id] = clean;
+    n.lastOrdersDay = this.w.day;
+    this.deps.save();
+    return { orders: clean, errors };
+  }
+  setReady(t: string | undefined, a: { ready: boolean }) {
+    const n = this.requireNation(t);
+    this.db.ready[n.id] = !!a.ready;
+    n.lastOrdersDay = this.w.day;
+    this.deps.save();
+    return { ready: this.db.ready[n.id] };
+  }
+  setStanding(t: string | undefined, a: Standing) {
+    const n = this.requireNation(t);
+    const retreats: Record<number, number> = {};
+    for (const [k, v] of Object.entries(a.retreats || {})) retreats[Number(k)] = Number(v);
+    const builds = (a.builds || []).filter((b) => n.home.includes(Number(b.region)) && (b.type === 'legion' || (b.type === 'fleet' && this.map.regions[b.region].coastal)))
+      .map((b) => ({ region: Number(b.region), type: b.type }));
+    this.db.standing[n.id] = { retreats, builds };
+    this.deps.save();
+    return this.db.standing[n.id];
+  }
+
+  // ---------------- the tick ----------------
+  maybeTick() {
+    if (this.deps.now() >= this.w.nextTickAt) { this.tick(); return true; }
+    return false;
+  }
+  resolveNow(t: string | undefined) {
+    const u = this.requireUser(t);
+    if (!u.isAdmin && !this.db.settings.openTick) fail('Only the world admin can resolve early.');
+    return { report: this.tick() };
+  }
+  setTickSchedule(t: string | undefined, a: { hour?: number; minute?: number; everyMinutes?: number }) {
+    const u = this.requireUser(t);
+    if (!u.isAdmin) fail('Only the world admin can change the schedule.');
+    const s = this.db.settings;
+    if (a.hour !== undefined) s.tickHourUtc = Math.max(0, Math.min(23, Number(a.hour)));
+    if (a.minute !== undefined) s.tickMinuteUtc = Math.max(0, Math.min(59, Number(a.minute)));
+    if (a.everyMinutes !== undefined) s.tickEveryMinutes = Math.max(0, Number(a.everyMinutes));
+    this.w.nextTickAt = nextTick(s, this.deps.now());
+    this.deps.save();
+    return { settings: s, nextTickAt: this.w.nextTickAt };
+  }
+
+  tick(): DayReport {
+    const w = this.w, map = this.map, day = w.day;
+    const muster = this.isMusterDay(day);
+    const before = w.units.map((u) => ({ ...u }));
+    const nationName = (id: number) => (id === 0 ? 'free city' : this.nation(id)?.name ?? '?');
+
+    // 1. bots write orders
+    for (const n of w.nations) if (n.bot && n.status === 'active') { this.db.orders[n.id] = botOrders(this, n); n.lastOrdersDay = day; }
+    // 2. gather + re-validate everything
+    const ctx = this.ctx();
+    const all: Order[] = [];
+    for (const n of w.nations) {
+      if (n.status !== 'active') continue;
+      for (const o of this.db.orders[n.id] ?? []) if (!checkOrder(ctx, n.id, o)) all.push(o);
+    }
+    const adj = adjudicate(map, w.units, all);
+
+    // 3. apply moves
+    const dislodgedSet = new Set(adj.dislodged.map((d) => d.unit.region));
+    const movedFrom = new Map(adj.moved.map((m) => [m.from, m.to]));
+    const next: Unit[] = [];
+    for (const u of w.units) {
+      if (dislodgedSet.has(u.region)) continue;
+      const to = movedFrom.get(u.region);
+      next.push({ ...u, region: to ?? u.region });
+    }
+    // 4. retreats (standing preference, else toward home), same tick
+    const occupied = new Set(next.map((u) => u.region));
+    const wants = new Map<number, { d: (typeof adj.dislodged)[number]; to: number | null }[]>();
+    const retreatOut: DayReport['dislodged'] = [];
+    for (const d of adj.dislodged) {
+      if (d.unit.nation === 0) { retreatOut.push({ unit: d.unit, to: null }); continue; }
+      const options = map.regions[d.unit.region].adj.filter((r) => adjacentFor(map, d.unit.region, r, d.unit.type) && !occupied.has(r) && !adj.contested.has(r) && r !== d.from);
+      const pref = this.db.standing[d.unit.nation]?.retreats?.[d.unit.region];
+      let to: number | null = null;
+      if (pref !== undefined && pref >= 0 && options.includes(pref)) to = pref;
+      else if (pref === -1) to = null;
+      else if (options.length) {
+        const n = this.nation(d.unit.nation)!;
+        const dist = bfs(map, n.home);
+        to = options.slice().sort((a, b) => (dist[a] < 0 ? 999 : dist[a]) - (dist[b] < 0 ? 999 : dist[b]) || a - b)[0];
+      }
+      if (to === null) { retreatOut.push({ unit: d.unit, to: null }); continue; }
+      if (!wants.has(to)) wants.set(to, []);
+      wants.get(to)!.push({ d, to });
+    }
+    for (const [to, list] of wants) {
+      if (list.length === 1) { next.push({ ...list[0].d.unit, region: to }); retreatOut.push({ unit: list[0].d.unit, to }); }
+      else list.forEach((x) => retreatOut.push({ unit: x.d.unit, to: null }));
+    }
+    w.units = next;
+
+    // 5. ownership
+    const captures: Capture[] = [];
+    for (const u of w.units) {
+      if (u.nation === 0 || map.regions[u.region].type !== 'land') continue;
+      const prev = w.owner[u.region];
+      if (prev !== u.nation) {
+        if (map.regions[u.region].holding) captures.push({ region: u.region, from: prev, to: u.nation });
+        w.owner[u.region] = u.nation;
+      }
+    }
+
+    // 6. falls, dormancy
+    const headlines: string[] = [];
+    for (const n of w.nations) {
+      if (n.status !== 'active') continue;
+      if (this.holdingsOf(n.id) === 0) {
+        n.status = 'fallen';
+        this.releaseNation(n, false);
+        headlines.push(`${n.name} has fallen. Its last holding is gone.`);
+      } else if (!n.bot && day - n.lastOrdersDay >= DORMANT_AFTER) {
+        n.status = 'dormant';
+        this.releaseNation(n, true);
+        headlines.push(`${n.name} falls silent. Its cities declare themselves free.`);
+      }
+    }
+
+    // 7. muster
+    const built: Unit[] = [], disbanded: Unit[] = [];
+    if (muster) {
+      for (const n of w.nations) {
+        if (n.status !== 'active') continue;
+        const mine = w.units.filter((u) => u.nation === n.id);
+        let bal = this.holdingsOf(n.id) - mine.length;
+        if (bal > 0) {
+          const queue = [...(this.db.standing[n.id]?.builds ?? [])];
+          const free = n.home.filter((h) => w.owner[h] === n.id && !w.units.some((u) => u.region === h));
+          const plan: Unit[] = [];
+          for (const b of queue) if (bal > plan.length && free.includes(b.region) && !plan.some((p) => p.region === b.region)) plan.push({ region: b.region, nation: n.id, type: b.type });
+          for (const h of free) if (bal > plan.length && !plan.some((p) => p.region === h)) {
+            const hasFleet = mine.some((u) => u.type === 'fleet');
+            plan.push({ region: h, nation: n.id, type: map.regions[h].coastal && !hasFleet ? 'fleet' : 'legion' });
+          }
+          w.units.push(...plan); built.push(...plan); bal -= plan.length;
+        } else if (bal < 0) {
+          const dist = bfs(map, n.home);
+          const order = mine.slice().sort((a, b) => (dist[b.region] < 0 ? 999 : dist[b.region]) - (dist[a.region] < 0 ? 999 : dist[a.region]));
+          const gone = order.slice(0, -bal);
+          w.units = w.units.filter((u) => !gone.includes(u));
+          disbanded.push(...gone);
+        }
+      }
+    }
+
+    // 8. headlines
+    const results = adj.results.map((r) => ({ ...r, text: describeOrder(map, r.order, r.nation === 0 ? 'garrison' : r.type) }));
+    const byTaker = new Map<number, Capture[]>();
+    for (const c of captures) { if (!byTaker.has(c.to)) byTaker.set(c.to, []); byTaker.get(c.to)!.push(c); }
+    const takes: string[] = [];
+    for (const [to, list] of byTaker) {
+      const n = this.nation(to)!;
+      const fromPlayer = list.filter((c) => c.from > 0);
+      if (fromPlayer.length) takes.push(`${n.name} seizes ${listNames(fromPlayer.map((c) => map.regions[c.region].name))} from ${nationName(fromPlayer[0].from)}.`);
+      const freed = list.filter((c) => c.from === 0);
+      if (freed.length) takes.push(freed.length === 1 ? `The free city of ${map.regions[freed[0].region].name} opens its gates to ${n.name}.` : `${n.name} takes ${freed.length} free cities, among them ${map.regions[freed[0].region].name}.`);
+    }
+    const battles = adj.dislodged.filter((d) => d.unit.nation > 0);
+    const bounces = adj.results.filter((r) => r.order.kind === 'move' && !r.success && r.nation > 0).length;
+    const lines = [...takes, ...headlines];
+    if (battles.length) lines.push(`${battles.length} ${battles.length === 1 ? 'army was' : 'armies were'} driven from the field; ${retreatOut.filter((r) => r.to === null && r.unit.nation > 0).length} did not survive the retreat.`);
+    if (bounces) lines.push(`${bounces} ${bounces === 1 ? 'attack' : 'attacks'} broke against equal force.`);
+    if (muster) lines.push(`Muster Day: ${built.length} new units raised, ${disbanded.length} disbanded.`);
+    if (!lines.length) lines.push('A quiet day across Veyra. The borders hold.');
+
+    const holdings: Record<number, number> = {};
+    for (const n of w.nations) if (n.status === 'active') holdings[n.id] = this.holdingsOf(n.id);
+    const report: DayReport = {
+      day, resolvedAt: this.deps.now(), muster, before, after: w.units.map((u) => ({ ...u })),
+      results, dislodged: retreatOut, captures, built, disbanded, headlines: lines, holdings,
+    };
+    this.db.reports.push(report);
+    if (this.db.reports.length > 120) this.db.reports.splice(0, this.db.reports.length - 120);
+    w.day = day + 1;
+    this.db.orders = {}; this.db.ready = {};
+    w.nextTickAt = nextTick(this.db.settings, this.deps.now() + 1000);
+    this.post('world', 0, `Day ${day} resolved. ${lines[0]}`);
+    this.deps.save();
+    return report;
+  }
+  private releaseNation(n: Nation, garrison: boolean) {
+    const w = this.w;
+    w.units = w.units.filter((u) => u.nation !== n.id);
+    w.owner.forEach((o, i) => {
+      if (o !== n.id) return;
+      w.owner[i] = 0;
+      if (garrison && this.map.regions[i].holding && !w.units.some((u) => u.region === i)) w.units.push({ region: i, nation: 0, type: 'legion' });
+    });
+    for (const c of this.db.coalitions) c.members = c.members.filter((m) => m !== n.id);
+  }
+
+  // ---------------- chat ----------------
+  private post(channel: string, from: number, body: string) {
+    this.db.messages.push({ id: this.db.nextMessageId++, channel, from, body, at: this.deps.now() });
+    if (this.db.messages.length > 5000) this.db.messages.splice(0, 1000);
+  }
+  private canRead(nation: Nation, channel: string) {
+    if (channel === 'world' || channel.startsWith('region:')) return true;
+    if (channel.startsWith('dm:')) return channel.slice(3).split('-').map(Number).includes(nation.id);
+    if (channel.startsWith('co:')) return !!this.db.coalitions.find((c) => c.id === Number(channel.slice(3)))?.members.includes(nation.id);
+    return false;
+  }
+  channels(t: string | undefined) {
+    const u = this.requireUser(t);
+    const n = this.requireNation(t);
+    const conts = new Set(this.w.owner.map((o, i) => (o === n.id ? this.map.regions[i].continent : null)).filter(Boolean) as string[]);
+    const dms = new Set(this.db.messages.filter((m) => m.channel.startsWith('dm:') && this.canRead(n, m.channel)).map((m) => m.channel));
+    const list: { id: string; label: string; kind: string; unread: number }[] = [{ id: 'world', label: 'All of Veyra', kind: 'world', unread: 0 }];
+    for (const c of conts) list.push({ id: `region:${c}`, label: cap(c), kind: 'region', unread: 0 });
+    const co = this.db.coalitions.find((c) => c.members.includes(n.id));
+    if (co) list.push({ id: `co:${co.id}`, label: co.name, kind: 'coalition', unread: 0 });
+    for (const d of dms) {
+      const other = d.slice(3).split('-').map(Number).find((x) => x !== n.id) ?? n.id;
+      list.push({ id: d, label: this.nation(other)?.name ?? '?', kind: 'dm', unread: 0 });
+    }
+    const reads = this.db.reads[u.id] ?? {};
+    for (const c of list) c.unread = this.db.messages.filter((m) => m.channel === c.id && m.id > (reads[c.id] ?? 0) && m.from !== n.id).length;
+    return list;
+  }
+  private unread(userId: string, nationId: number) {
+    const n = this.nation(nationId)!;
+    const reads = this.db.reads[userId] ?? {};
+    return this.db.messages.filter((m) => m.from !== nationId && m.channel !== 'world' && !m.channel.startsWith('region:') && this.canRead(n, m.channel) && m.id > (reads[m.channel] ?? 0)).length;
+  }
+  messages(t: string | undefined, a: { channel: string; after?: number }) {
+    const u = this.requireUser(t);
+    const n = this.requireNation(t);
+    if (!this.canRead(n, a.channel)) fail('You cannot read that channel.');
+    const list = this.db.messages.filter((m) => m.channel === a.channel && m.id > Number(a.after ?? 0)).slice(-100);
+    if (list.length) { this.db.reads[u.id] = { ...(this.db.reads[u.id] ?? {}), [a.channel]: list[list.length - 1].id }; }
+    return list;
+  }
+  send(t: string | undefined, a: { channel?: string; to?: number; body: string }) {
+    const n = this.requireNation(t);
+    const body = String(a.body || '').trim().slice(0, 800);
+    if (!body) fail('Write something first.');
+    let channel = a.channel ?? '';
+    if (a.to !== undefined) {
+      const other = this.nation(Number(a.to));
+      if (!other || other.id === n.id) fail('No such nation.');
+      channel = `dm:${Math.min(n.id, other!.id)}-${Math.max(n.id, other!.id)}`;
+    }
+    if (!this.canRead(n, channel)) fail('You cannot write there.');
+    const recent = this.db.messages.filter((m) => m.from === n.id && m.at > this.deps.now() - 60000).length;
+    if (recent >= 20) fail('Slow down: at most 20 messages a minute.');
+    this.post(channel, n.id, body);
+    this.deps.save();
+    return { channel };
+  }
+
+  // ---------------- coalitions ----------------
+  createCoalition(t: string | undefined, a: { name: string; color?: string }) {
+    const n = this.requireNation(t);
+    if (this.db.coalitions.some((c) => c.members.includes(n.id))) fail('Leave your coalition first.');
+    const name = String(a.name || '').trim();
+    if (name.length < 3 || name.length > 32) fail('Coalition names are 3 to 32 characters.');
+    const c: Coalition = { id: this.db.nextCoalitionId++, name, color: /^#[0-9a-f]{6}$/i.test(a.color ?? '') ? a.color! : n.color, founder: n.id, members: [n.id], invites: [], foundedDay: this.w.day };
+    this.db.coalitions.push(c);
+    this.post('world', 0, `${n.name} founds the coalition “${name}”.`);
+    this.deps.save();
+    return c;
+  }
+  inviteToCoalition(t: string | undefined, a: { nation: number }) {
+    const n = this.requireNation(t);
+    const c = this.db.coalitions.find((x) => x.members.includes(n.id)) ?? fail('You are not in a coalition.');
+    const other = this.nation(Number(a.nation));
+    if (!other || other.status !== 'active') fail('No such nation.');
+    if (!c!.invites.includes(other!.id)) c!.invites.push(other!.id);
+    this.post(`dm:${Math.min(n.id, other!.id)}-${Math.max(n.id, other!.id)}`, n.id, `[Invitation] ${n.name} invites you to join the coalition “${c!.name}”. Open the Nations tab to accept.`);
+    this.deps.save();
+    return c;
+  }
+  joinCoalition(t: string | undefined, a: { id: number }) {
+    const n = this.requireNation(t);
+    const c = this.db.coalitions.find((x) => x.id === Number(a.id)) ?? fail('No such coalition.');
+    if (!c!.invites.includes(n.id)) fail('You need an invitation.');
+    for (const o of this.db.coalitions) o.members = o.members.filter((m) => m !== n.id);
+    c!.invites = c!.invites.filter((i) => i !== n.id);
+    c!.members.push(n.id);
+    this.post('world', 0, `${n.name} joins the coalition “${c!.name}”.`);
+    this.cleanCoalitions();
+    this.deps.save();
+    return c;
+  }
+  leaveCoalition(t: string | undefined) {
+    const n = this.requireNation(t);
+    const c = this.db.coalitions.find((x) => x.members.includes(n.id));
+    if (!c) return { ok: true };
+    c.members = c.members.filter((m) => m !== n.id);
+    this.post('world', 0, `${n.name} leaves the coalition “${c.name}”.`);
+    this.cleanCoalitions();
+    this.deps.save();
+    return { ok: true };
+  }
+  myInvites(t: string | undefined) {
+    const n = this.requireNation(t);
+    return this.db.coalitions.filter((c) => c.invites.includes(n.id)).map((c) => ({ id: c.id, name: c.name }));
+  }
+  private cleanCoalitions() { this.db.coalitions = this.db.coalitions.filter((c) => c.members.length > 0); }
+
+  // ---------------- seeding ----------------
+  seedBots(count: number, seed = 99) {
+    const r = mulberry32(seed);
+    for (let i = 0; i < count; i++) {
+      const culture = CULTURES[i % CULTURES.length];
+      const spots = this.startSpots(undefined, { culture: culture.id }).filter((s) => !s.frontier);
+      if (!spots.length) continue;
+      const spot = pick(r, spots);
+      const used = new Set(this.w.nations.map((n) => n.name));
+      const name = culture.nations.find((x) => !used.has(x)) ?? `${culture.name} Free League ${i}`;
+      const color = PIGMENTS[i % PIGMENTS.length];
+      this.createNation({ culture: culture.id, region: spot.region, name, motto: '', color, flag: randomFlag(r, color) }, null, true);
+    }
+    this.deps.save();
+  }
+
+  // RPC whitelist
+  static readonly methods = ['signup', 'login', 'logout', 'me', 'world', 'nationPage', 'reports', 'chronicle', 'startSpots', 'found', 'myState', 'setOrders', 'setReady', 'setStanding',
+    'resolveNow', 'setTickSchedule', 'channels', 'messages', 'send', 'createCoalition', 'inviteToCoalition', 'joinCoalition', 'leaveCoalition', 'myInvites'] as const;
+  async call(method: string, token: string | undefined, args: any) {
+    if (!(Game.methods as readonly string[]).includes(method)) fail('Unknown action.');
+    this.maybeTick();
+    return await (this as any)[method](token, args ?? {});
+  }
+}
+
+function cap(s: string) { return s.charAt(0).toUpperCase() + s.slice(1); }
+function listNames(a: string[]) { return a.length <= 1 ? a.join('') : `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`; }
+function normalizeOrder(o: any): Order | null {
+  if (!o || typeof o !== 'object') return null;
+  const unit = Number(o.unit);
+  if (!Number.isInteger(unit)) return null;
+  switch (o.kind) {
+    case 'hold': return { kind: 'hold', unit };
+    case 'move': return Number.isInteger(o.to) ? { kind: 'move', unit, to: o.to } : null;
+    case 'support': return Number.isInteger(o.target) ? { kind: 'support', unit, target: o.target, to: Number.isInteger(o.to) ? o.to : undefined } : null;
+    case 'convoy': return Number.isInteger(o.target) && Number.isInteger(o.to) ? { kind: 'convoy', unit, target: o.target, to: o.to } : null;
+  }
+  return null;
+}
+export const FLAG_DIVISIONS = ['plain', 'per-pale', 'per-fess', 'per-bend', 'quarterly', 'chevron', 'cross', 'saltire', 'fess', 'pale'];
+export const FLAG_CHARGES = ['none', 'star', 'tower', 'ship', 'crown', 'sun', 'key', 'wheat', 'moon', 'mountain'];
+export const TINCTURES = ['#efe6d2', '#d9b44a', '#2b2420', '#7a2e2a', '#3e5486', '#3f7a6a', '#b8862f', '#6c5a86', '#a3473a', '#50708a'];
+function sanitizeFlag(f: Flag | undefined, color: string): Flag {
+  const ok = (c: string) => /^#[0-9a-f]{6}$/i.test(c ?? '');
+  return {
+    field: ok(f?.field ?? '') ? f!.field : color,
+    division: FLAG_DIVISIONS.includes(f?.division ?? '') ? f!.division : 'plain',
+    second: ok(f?.second ?? '') ? f!.second : '#efe6d2',
+    charge: FLAG_CHARGES.includes(f?.charge ?? '') ? f!.charge : 'none',
+    chargeColor: ok(f?.chargeColor ?? '') ? f!.chargeColor : '#efe6d2',
+  };
+}
+export function randomFlag(r: () => number, color: string): Flag {
+  return { field: color, division: pick(r, FLAG_DIVISIONS), second: pick(r, TINCTURES), charge: pick(r, FLAG_CHARGES), chargeColor: pick(r, ['#efe6d2', '#d9b44a', '#2b2420']) };
+}
