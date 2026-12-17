@@ -267,3 +267,4 @@ label { display: block; font-size: 0.85rem; font-weight: 600; color: var(--ink-2
   .game .orderbar { grid-row: 4; }
   .newspaper { columns: 1; }
 }
+.globe-fallback { display: grid; place-items: center; padding: 2rem; text-align: center; color: var(--ink-2); }
