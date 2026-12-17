@@ -3,6 +3,7 @@ import { useApp, useNow, fmtCountdown, go, prefs, type MyState } from '../state.
 import { GlobeHost } from '../components/GlobeHost.tsx';
 import { Flag, Icon, Seal } from '../components/Art.tsx';
 import { Chat } from '../components/Chat.tsx';
+import { AdminPanel } from '../components/AdminPanel.tsx';
 import { ManualDrawer } from '../components/Manual.tsx';
 import { OrdersTab, NationsTab, HistoryTab, RegionTab } from '../components/Panels.tsx';
 import type { GlobeView, Arrow } from '../globe/GlobeView.ts';
@@ -32,6 +33,7 @@ export function Play() {
   const [hover, setHover] = useState<{ r: number; x: number; y: number } | null>(null);
   const hoverR = hover?.r ?? null;
   const [menu, setMenu] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
   const [openDm, setOpenDm] = useState<number | null>(null);
   const [replay, setReplay] = useState<DayReport | null>(null);
   const [hideProt, setHideProt] = useState(() => !!prefs.get('ob-prot-seen'));
@@ -283,11 +285,16 @@ export function Play() {
               </>
             )}
             {me?.isAdmin && <TickSettings />}
+            {me?.isAdmin && <button className="btn small" style={{ marginTop: '0.6rem' }} onClick={() => { setMenu(false); setAdminOpen(true); }}>Admin tools: skip days, place units…</button>}
             <hr className="rule" />
             <button className="btn small ghost" onClick={async () => { await api.call('logout'); await refreshMe(); go('/'); }}>Log out</button>
           </div></div>
         )}
       </header>
+
+      {adminOpen && me?.isAdmin && (
+        <AdminPanel region={region ?? selected} onClose={() => setAdminOpen(false)} onChanged={async () => { await refreshWorld(); await loadMine(); }} />
+      )}
 
       <aside className={`rail ${leftOpen ? '' : 'closed'}`}>
         <div className="railtabs">
