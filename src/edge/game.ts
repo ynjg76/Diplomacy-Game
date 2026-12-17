@@ -16,7 +16,7 @@ declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: 
 
 // The planet is ~600 KB of JSON, so it is fetched once per function instance rather than bundled
 // (deploys stay small). Generating it here would take ~3 s of CPU, over the Edge limit.
-const MAP_URL = Deno.env.get('MAP_URL') || 'https://raw.githubusercontent.com/ynjg76/Diplomacy-Game/main/src/client/public/map.json';
+const MAP_URL = (globalThis as any).OATHBOUND_MAP_URL || Deno.env.get('MAP_URL') || 'https://raw.githubusercontent.com/ynjg76/Diplomacy-Game/main/src/client/public/map.json';
 let mapPromise: Promise<GameMap> | null = null;
 function loadMap() {
   mapPromise ??= fetch(MAP_URL).then((r) => { if (!r.ok) throw new Error(`map fetch ${r.status}`); return r.json() as Promise<GameMap>; })
