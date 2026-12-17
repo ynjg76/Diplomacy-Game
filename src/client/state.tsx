@@ -12,7 +12,8 @@ export type PublicNation = WorldView['nations'][number];
 
 interface Ctx {
   api: Api; map: GameMap; raster: Uint16Array;
-  me: Me; world: WorldView | null;
+  /** undefined until the first check finishes; null when signed out. */
+  me: Me | undefined; world: WorldView | null;
   refreshMe: () => Promise<void>; refreshWorld: () => Promise<void>;
   toast: (m: string) => void;
 }
@@ -20,7 +21,7 @@ const C = createContext<Ctx>(null as any);
 export const useApp = () => useContext(C);
 
 export function AppProvider({ api, map, children }: { api: Api; map: GameMap; children: ReactNode }) {
-  const [me, setMe] = useState<Me>(null);
+  const [me, setMe] = useState<Me | undefined>(undefined);
   const [world, setWorld] = useState<WorldView | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const raster = rasterFor(map);

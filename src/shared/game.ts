@@ -597,6 +597,101 @@ export class Game {
   }
   private cleanCoalitions() { this.db.coalitions = this.db.coalitions.filter((c) => c.members.length > 0); }
 
+  // ---------------- admin testing tools ----------------
+  // Admin rights live on the player record (db.users[].isAdmin), checked here on the server for
+  // every call. The first player on a world is admin; admins can promote others.
+  private requireAdmin(t: Caller) {
+    const u = this.requireUser(t);
+    if (!u.isAdmin) fail('Only a world admin can do that.');
+    return u;
+  }
+  private adminRegion(r: unknown) {
+    const id = Number(r);
+    if (!Number.isInteger(id) || !this.map.regions[id]) fail('Pick a region first.');
+    return this.map.regions[id];
+  }
+  adminOverview(t: Caller) {
+    this.requireAdmin(t);
+    return {
+      day: this.w.day, nextTickAt: this.w.nextTickAt, muster: this.isMusterDay(), daysToMuster: (MUSTER_EVERY - (this.w.day % MUSTER_EVERY)) % MUSTER_EVERY,
+      settings: { ...this.db.settings },
+      players: this.db.users.map((u) => ({ id: u.id, username: u.username, isAdmin: u.isAdmin, nationId: u.nationId, nation: u.nationId ? this.nation(u.nationId)?.name ?? null : null })),
+      nations: this.w.nations.filter((n) => n.status === 'active').map((n) => ({ id: n.id, name: n.name, bot: n.bot, protectedUntil: n.protectedUntil })),
+    };
+  }
+  /** Resolves several days back to back (each one is a full daily tick for the whole world). */
+  adminAdvance(t: Caller, a: { days?: number }) {
+    this.requireAdmin(t);
+    const days = Math.max(1, Math.min(30, Math.floor(Number(a.days) || 1)));
+    for (let i = 0; i < days; i++) this.tick();
+    return { day: this.w.day, resolved: days, headlines: this.db.reports.at(-1)?.headlines ?? [] };
+  }
+  /** Resolves days until today is Muster Day; with resolve, resolves the muster too. */
+  adminToMuster(t: Caller, a: { resolve?: boolean }) {
+    this.requireAdmin(t);
+    let resolved = 0;
+    while (!this.isMusterDay() && resolved < MUSTER_EVERY) { this.tick(); resolved++; }
+    if (a.resolve) { this.tick(); resolved++; }
+    return { day: this.w.day, resolved };
+  }
+  adminSetOpenTick(t: Caller, a: { open: boolean }) {
+    this.requireAdmin(t);
+    this.db.settings.openTick = !!a.open;
+    this.deps.save();
+    return { settings: { ...this.db.settings } };
+  }
+  /** days = 0 ends a nation's newcomer protection now; otherwise protects it for that many more days. */
+  adminSetProtection(t: Caller, a: { nation: number; days: number }) {
+    this.requireAdmin(t);
+    const n = this.nation(Number(a.nation)) ?? fail('No such nation.');
+    n!.protectedUntil = this.w.day + Math.max(0, Math.min(60, Math.floor(Number(a.days) || 0)));
+    this.deps.save();
+    return { nation: n!.id, protectedUntil: n!.protectedUntil };
+  }
+  adminPlaceUnit(t: Caller, a: { region: number; type: UnitType; nation: number }) {
+    this.requireAdmin(t);
+    const r = this.adminRegion(a.region);
+    const nation = Number(a.nation);
+    if (nation !== 0 && this.nation(nation)?.status !== 'active') fail('No such nation.');
+    if (a.type !== 'legion' && a.type !== 'fleet') fail('Pick legion or fleet.');
+    if (r.type === 'ice') fail('Nothing can stand on the ice.');
+    if (a.type === 'legion' && r.type !== 'land') fail('Legions stand on land.');
+    if (a.type === 'fleet' && !(r.type === 'sea' || r.coastal)) fail('Fleets need sea or a coast.');
+    if (this.w.units.some((u) => u.region === r.id)) fail('That region already has a unit.');
+    this.w.units.push({ region: r.id, nation, type: a.type });
+    if (nation > 0 && r.type === 'land') this.w.owner[r.id] = nation;
+    this.deps.save();
+    return { ok: true };
+  }
+  adminRemoveUnit(t: Caller, a: { region: number }) {
+    this.requireAdmin(t);
+    const r = this.adminRegion(a.region);
+    const before = this.w.units.length;
+    this.w.units = this.w.units.filter((u) => u.region !== r.id);
+    if (this.w.units.length === before) fail('There is no unit there.');
+    for (const id of Object.keys(this.db.orders)) this.db.orders[+id] = this.db.orders[+id].filter((o) => o.unit !== r.id);
+    this.deps.save();
+    return { ok: true };
+  }
+  adminSetOwner(t: Caller, a: { region: number; nation: number }) {
+    this.requireAdmin(t);
+    const r = this.adminRegion(a.region);
+    if (r.type !== 'land') fail('Only land can be owned.');
+    const nation = Number(a.nation);
+    if (nation !== 0 && this.nation(nation)?.status !== 'active') fail('No such nation.');
+    this.w.owner[r.id] = nation;
+    this.deps.save();
+    return { ok: true };
+  }
+  adminSetAdmin(t: Caller, a: { user: string; admin: boolean }) {
+    const me = this.requireAdmin(t);
+    const u = this.db.users.find((x) => x.id === String(a.user)) ?? fail('No such player.');
+    if (u!.id === me.id && !a.admin) fail('You cannot remove your own admin rights.');
+    u!.isAdmin = !!a.admin;
+    this.deps.save();
+    return { ok: true };
+  }
+
   // ---------------- seeding ----------------
   seedBots(count: number, seed = 99) {
     const r = mulberry32(seed);
@@ -615,7 +710,8 @@ export class Game {
 
   // RPC whitelist
   static readonly methods = ['signup', 'login', 'logout', 'me', 'world', 'nationPage', 'reports', 'chronicle', 'startSpots', 'found', 'myState', 'setOrders', 'setReady', 'setStanding',
-    'resolveNow', 'setTickSchedule', 'channels', 'messages', 'send', 'createCoalition', 'inviteToCoalition', 'joinCoalition', 'leaveCoalition', 'myInvites'] as const;
+    'resolveNow', 'setTickSchedule', 'channels', 'messages', 'send', 'createCoalition', 'inviteToCoalition', 'joinCoalition', 'leaveCoalition', 'myInvites',
+    'adminOverview', 'adminAdvance', 'adminToMuster', 'adminSetOpenTick', 'adminSetProtection', 'adminPlaceUnit', 'adminRemoveUnit', 'adminSetOwner', 'adminSetAdmin'] as const;
   async call(method: string, token: Caller, args: any) {
     if (!(Game.methods as readonly string[]).includes(method)) fail('Unknown action.');
     this.maybeTick();
