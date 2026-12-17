@@ -43,7 +43,7 @@ export class LocalApi implements Api {
       verify: async (p, h) => { const [, s, d] = h.split('$'); return hex(await pbkdf2(p, unhex(s))) === d; },
       save: () => { clearTimeout(t); t = setTimeout(() => { store.set(KEY, JSON.stringify(db)); }, 200); },
     });
-    if (fresh) this.game.seedBots(16);
+    if (fresh) this.game.seedBots(2);
     setInterval(() => this.game!.maybeTick(), 5000);
     return this.game;
   }

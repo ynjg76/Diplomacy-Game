@@ -96,7 +96,7 @@ Don't run the Node server and the Edge Function against the same world at the sa
 | `TICK_UTC` | `20:00` | Daily tick time in UTC |
 | `TICK_EVERY_MINUTES` | `0` | If above 0, tick every N minutes instead (test worlds) |
 | `OPEN_TICK` | `1` | `1` lets any player use "Resolve now"; `0` admin only |
-| `BOTS` | `16` | Computer-run nations seeded into a brand-new world |
+| `BOTS` | `2` | Computer-run nations seeded into a brand-new world |
 | `MAP_SEED` | `7031` | Planet seed. Changing it needs a fresh world |
 | `DATA_DIR` | `./data` | Where `world.json` is kept (when `DATABASE_URL` is empty) |
 | `DATABASE_URL` | empty | Postgres connection string; keeps the world in Supabase instead of `world.json` |
@@ -126,7 +126,7 @@ To start the world over, stop the server and delete `data/world.json`.
 - **Stack**: a single TypeScript package (Vite + React + three.js, Express) instead of Next.js + Supabase, so it runs locally with one command and no accounts. All game logic lives in `src/shared/` as plain functions over a JSON world, so moving storage to Postgres/Supabase later only touches the server.
 - **Storage**: Supabase Postgres on the hosted version. The core world is one JSONB row; players, chat and daily reports are rows of their own. Each Edge Function request loads the last 40 days of reports and 1,500 chat messages, which is fine for hundreds of players; a bigger world would need per-table queries.
 - **World size**: about 2,200 regions with ~190 holdings, room for roughly 50–60 nations of 3 holdings each. The plan's 5,000-region world needs the staged opening and tiled map data.
-- **Bots**: 16 computer-run nations so the world isn't empty. They are not protected and fair game for newcomers' neighbours after protection.
+- **Bots**: 2 computer-run nations so the world isn't empty. They are not protected and fair game for newcomers' neighbours after protection.
 - **Retreat default**: the empty neighbour closest to home; two units retreating into the same region both disband.
 - **Fleets on coasts** can move coast-to-coast only along a shared sea. Legions move into non-adjacent coasts only by convoy.
 - **Ownership**: any land region you stand on with any unit becomes yours; only holdings count for musters.
