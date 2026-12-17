@@ -83,10 +83,10 @@ export function Play() {
   };
   const [lastSet, setLastSet] = useState<{ text: string; at: number } | null>(null);
   /** Record an order, then move straight on to the next unit that still needs one. */
-  const setOrder = (o: Order, advance = true) => {
-    const next = new Map(orders); next.set(o.unit, o); commit(next);
+  const setOrder = (o: Order, advance = true, also: Order[] = []) => {
+    const next = new Map(orders); next.set(o.unit, o); for (const a of also) next.set(a.unit, a); commit(next);
     const u = unitAt.get(o.unit);
-    if (u) setLastSet({ text: describeOrder(map, o, u.type), at: Date.now() });
+    if (u) setLastSet({ text: describeOrder(map, o, u.type) + (also.length ? `, and ${also.map((a) => describeOrder(map, a, unitAt.get(a.unit)?.type)).join(', ')}` : ''), at: Date.now() });
     if (!advance) return;
     const todo = myUnits.find((x) => !next.has(x.region) && x.region !== o.unit);
     if (todo) { setSelected(todo.region); setMode('move'); setHelper(null); g.current?.flyTo(todo.region); }
@@ -97,6 +97,14 @@ export function Play() {
   const finish = () => { if (selected !== null) lastSel.current = selected; setSelected(null); setMode(null); setHelper(null); };
 
   // ---------- highlights ----------
+  /** Seas joined to the selected fleet's sea through other fleets: a convoy can run along all of them. */
+  const fleetChain = useMemo(() => {
+    if (!sel || sel.type !== 'fleet' || map.regions[sel.region].type !== 'sea') return [] as number[];
+    const fleetSeas = new Set(units.filter((u) => u.type === 'fleet' && map.regions[u.region].type === 'sea').map((u) => u.region));
+    const seen = new Set([sel.region]); const q = [sel.region];
+    while (q.length) { const s = q.shift()!; for (const n of map.regions[s].adj) if (fleetSeas.has(n) && !seen.has(n)) { seen.add(n); q.push(n); } }
+    return [...seen];
+  }, [sel, units, map]);
   const targets = useMemo(() => {
     if (!sel || !mode) return [] as number[];
     if (mode === 'move') return moveTargets(map, sel, units);
@@ -108,12 +116,14 @@ export function Play() {
       return [...(reach.includes(helper) ? [helper] : []), ...moveTargets(map, hu, units).filter((t) => reach.includes(t))];
     }
     if (mode === 'convoy') {
-      if (helper === null) return units.filter((u) => u.type === 'legion' && convoyTargets(map, u, units).length > 0 && map.regions[u.region].adj.some((a) => map.regions[a].type === 'sea')).map((u) => u.region);
+      // only legions on the shores of the waters this fleet's chain covers, and only landings along them
+      const shore = new Set(fleetChain.flatMap((s) => map.regions[s].adj));
+      if (helper === null) return units.filter((u) => u.type === 'legion' && u.nation !== 0 && shore.has(u.region) && convoyTargets(map, u, units).some((t) => shore.has(t))).map((u) => u.region);
       const hu = unitAt.get(helper);
-      return hu ? convoyTargets(map, hu, units) : [];
+      return hu ? convoyTargets(map, hu, units).filter((t) => shore.has(t)) : [];
     }
     return [];
-  }, [sel, mode, helper, units, map]);
+  }, [sel, mode, helper, units, map, fleetChain]);
 
   useEffect(() => {
     if (!g.current) return;
@@ -168,7 +178,21 @@ export function Play() {
         }
       } else if (mode === 'convoy') {
         if (helper === null) { if (targets.includes(r)) { setHelper(r); return; } }
-        else if (targets.includes(r)) { setOrder({ kind: 'convoy', unit: sel.region, target: helper, to: r }); return; }
+        else if (targets.includes(r)) {
+          // the carried legion needs the matching move; set it too when the legion is ours
+          const lu = unitAt.get(helper);
+          const also: Order[] = lu && lu.nation === myId && moveTargets(map, lu, units).includes(r) ? [{ kind: 'move', unit: helper, to: r }] : [];
+          setOrder({ kind: 'convoy', unit: sel.region, target: helper, to: r }, true, also);
+          return;
+        }
+      }
+      // in the middle of a two-click order, a wrong click explains itself instead of dropping the order
+      if ((mode === 'support' || mode === 'convoy') && r !== sel.region) {
+        if (mode === 'convoy' && helper === null) toast(u?.type === 'legion' ? 'This fleet cannot carry that legion. It must stand on a coast of these waters.' : 'Click a legion on a coast next to this fleet.');
+        else if (mode === 'convoy') toast('Click a glowing coast to land on. Press Esc to cancel.');
+        else if (helper === null) toast(u ? 'Your unit cannot reach anywhere that unit could go.' : 'Click a unit to support: yours or another nation’s.');
+        else toast('Click a glowing region. Press Esc to cancel.');
+        return;
       }
     }
     if (u && u.nation === myId) { setSelected(r); setMode('move'); setHelper(null); return; }
@@ -249,7 +273,7 @@ export function Play() {
   if (replay) barText = `Replaying day ${replay.day}. Coloured arrows show every order; red ones failed.`;
   else if (sel && mode === 'move') barText = 'Click a highlighted region to move there, or pick another order.';
   else if (sel && mode === 'support') barText = helper === null ? 'Click the unit you want to help.' : `Click where ${map.regions[helper].name} is going, or click it again to help it hold.`;
-  else if (sel && mode === 'convoy') barText = helper === null ? 'Click the legion to carry.' : 'Click the coast to land on.';
+  else if (sel && mode === 'convoy') barText = helper === null ? (targets.length ? 'Click the legion to carry. Glowing legions can board.' : 'No legion stands on a coast of these waters, so there is nothing to carry yet.') : `Click the coast where ${map.regions[helper].name}’s legion lands.`;
   else if (sel) barText = 'Current order: ' + describeOrder(map, orders.get(sel.region) ?? { kind: 'hold', unit: sel.region }, sel.type);
 
   return (
