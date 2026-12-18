@@ -14,7 +14,7 @@ export const DORMANT_AFTER = 7;
 export const MUSTER_EVERY = 7;
 
 /** A one-off world event: a meteorite falls on Temaikhan when Day 40 resolves. */
-export const METEOR = { day: 40, region: 112, name: 'Temaikhan', radius: 7, warnFrom: 35 };
+export const METEOR = { day: 40, region: 112, name: 'Temaikhan', radius: 4, warnFrom: 35 };
 /** Every region within `radius` border crossings of the impact site (any terrain but ice). */
 export function meteorZone(map: GameMap): number[] {
   const d = bfs(map, [METEOR.region]);

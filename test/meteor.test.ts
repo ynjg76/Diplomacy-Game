@@ -14,11 +14,11 @@ function makeGame() {
 }
 
 describe('day 40 meteorite', () => {
-  it('targets Temaikhan with a 7-region blast zone', () => {
+  it('targets Temaikhan with a 4-region blast zone that spares JASPED', () => {
     expect(map.regions[METEOR.region].name).toBe('Temaikhan');
     const zone = meteorZone(map);
     expect(zone).toContain(METEOR.region);
-    expect(zone.length).toBeGreaterThan(50);
+    expect(zone.length).toBe(46);
   });
 
   it('warns in the days before and strikes when Day 40 resolves', () => {
