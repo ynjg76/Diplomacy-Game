@@ -1,0 +1,103 @@
+/* ---------- the map stage: a chart sheet in a graduated frame ---------- */
+.stagewrap { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--paper-2); }
+/* the chart's border: a graduated strip of ink and paper bars between two ink rules */
+.stagewrap::before, .stagewrap::after { content: ''; position: absolute; pointer-events: none; z-index: 3; }
+.stagewrap::before {
+  inset: 0; border: 1px solid var(--ink);
+  background:
+    repeating-linear-gradient(90deg, var(--ink) 0 30px, var(--paper) 30px 60px) top / 100% 4px no-repeat,
+    repeating-linear-gradient(90deg, var(--ink) 0 30px, var(--paper) 30px 60px) bottom / 100% 4px no-repeat,
+    repeating-linear-gradient(180deg, var(--ink) 0 30px, var(--paper) 30px 60px) left / 4px 100% no-repeat,
+    repeating-linear-gradient(180deg, var(--ink) 0 30px, var(--paper) 30px 60px) right / 4px 100% no-repeat;
+}
+.stagewrap::after { inset: 5px; border: 1px solid var(--ink); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.7); }
+.globe-host { position: absolute; inset: 0; }
+.globe-canvas { position: absolute; inset: 0; display: block; touch-action: none; }
+.globe-labels { position: absolute; inset: 0; pointer-events: none; }
+
+/* ---------- map tools: a ruled strip of square keys ---------- */
+.maptools {
+  position: absolute; right: 18px; top: 50%; transform: translateY(-50%); z-index: 4;
+  display: flex; flex-direction: column;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: 0;
+  padding: 2px; box-shadow: var(--lift-sm);
+}
+.maptools button {
+  width: 36px; height: 36px; border: 0; background: none; border-radius: 0;
+  display: grid; place-items: center; cursor: pointer; color: var(--ink-2);
+  transition: background 0.15s, color 0.15s;
+}
+.maptools button + button { box-shadow: inset 0 1px 0 var(--rule); }
+.maptools button:hover { background: var(--paper-2); color: var(--ink); }
+.maptools button.on { background: var(--ink); color: #fff; box-shadow: none; }
+.maptools button:focus-visible { outline: 2px solid var(--magenta); outline-offset: -2px; }
+.maptools .div { height: 0; margin: 1px 0; border-top: 1px solid var(--ink); }
+
+/* ---------- the map key: a printed inset ---------- */
+.helpcard {
+  position: absolute; right: 72px; top: 50%; transform: translateY(-50%); z-index: 6; width: 300px;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: 0;
+  box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--ink), var(--lift);
+  padding: 1.05rem 1.2rem 1.15rem; font-size: 0.86rem;
+  animation: toastIn 0.2s var(--ease-out) both;
+}
+.helpcard h4 {
+  font: 600 0.7rem/1.2 var(--sans); font-stretch: 112%; letter-spacing: 0.1em; text-transform: uppercase;
+  color: var(--ink-2); margin: 0 0 0.6rem; padding-bottom: 0.4rem; border-bottom: 1px solid var(--rule-2);
+}
+.helpcard h4 + .keygrid { margin-bottom: 1.05rem; }
+.helpcard .keygrid:last-child { margin-bottom: 0; }
+.keygrid { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 0.75rem; align-items: center; color: var(--ink-2); }
+.keygrid > :nth-child(odd) { justify-self: start; }
+
+/* ---------- hover tooltip: a small ruled label ---------- */
+.tooltip {
+  position: absolute; z-index: 6; pointer-events: none; min-width: 180px; max-width: 250px;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: 0;
+  padding: 0.5rem 0.7rem 0.55rem; font-size: 0.84rem; line-height: 1.4;
+  box-shadow: var(--lift-sm); transform: translate(14px, 14px);
+}
+.tt-head { display: flex; flex-direction: column; }
+.tt-head b { font-weight: 700; font-stretch: 96%; }
+.tt-head .muted { font-size: 0.76rem; font-stretch: 104%; letter-spacing: 0.01em; }
+.tt-owner { display: flex; align-items: center; gap: 0.45rem; margin-top: 0.45rem; padding-top: 0.45rem; border-top: 1px solid var(--rule); font-weight: 600; }
+.tt-owner > svg { border-radius: 0; box-shadow: 0 0 0 1px var(--paper), 0 0 0 2px var(--nc); }
+.tt-owner.free { font-weight: 400; color: var(--ink-2); }
+.tt-unit { display: flex; align-items: center; gap: 0.4rem; margin-top: 0.3rem; color: var(--ink-2); }
+
+/* ---------- notices over the map: a printed notice slip ---------- */
+.banner {
+  position: absolute; top: 18px; left: 50%; transform: translateX(-50%); z-index: 5;
+  display: flex; align-items: center; gap: 0.6rem; white-space: nowrap;
+  background: var(--paper); border: 1px solid var(--ink); border-radius: 0;
+  box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--ink), var(--lift-sm);
+  padding: 0.6rem 1.05rem; font-size: 0.88rem; color: var(--ink);
+}
+.banner .x { border: 0; background: none; width: 24px; height: 24px; border-radius: var(--r-sm); display: grid; place-items: center; cursor: pointer; color: var(--ink-3); margin-right: -0.35rem; transition: background 0.15s, color 0.15s; }
+.banner .x:hover { background: var(--paper-2); color: var(--ink); }
+
+/* ---------- no WebGL: a plain chart notice in place of the globe ---------- */
+.globe-fallback {
+  display: grid; place-items: center; padding: 2rem; text-align: center; color: var(--ink-2);
+  background:
+    repeating-linear-gradient(0deg, transparent 0 23px, var(--rule) 23px 24px),
+    repeating-linear-gradient(90deg, transparent 0 23px, var(--rule) 23px 24px),
+    var(--paper-2);
+}
+.globe-fallback p {
+  max-width: 30em; margin: 0; padding: 1rem 1.2rem; background: var(--paper);
+  border: 1px solid var(--ink); box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--ink);
+}
+
+@media (max-width: 900px) {
+  .stagewrap::before { background-size: 100% 3px, 100% 3px, 3px 100%, 3px 100%; }
+  .stagewrap::after { inset: 4px; }
+  .maptools { top: 14px; transform: none; right: 12px; }
+  .maptools .zoom, .maptools .div:first-of-type { display: none; }
+  .helpcard { right: 62px; top: 14px; transform: none; width: min(300px, calc(100% - 80px)); }
+  /* clear of the tool strip on the right */
+  .banner { white-space: normal; left: 12px; right: 62px; transform: none; width: auto; font-size: 0.8rem; text-align: center; justify-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .helpcard { animation: none; }
+}

@@ -1,0 +1,140 @@
+
+/*
+  Dominion: the admiralty chart.
+  White chart paper, engraved black ink, buff land, sounding blue sea, and chart magenta for
+  whatever needs your attention now (selection, focus, the active order). Corners are square
+  like a printed sheet. Depth comes from neatlines (a ruled double border), not from glass.
+  Oxblood is the wax seal and failure; verdigris is success.
+*/
+:root {
+  --gutter: max(clamp(1.2rem, 5vw, 4rem), calc((100vw - 1200px) / 2));
+  /* paper */
+  --paper: #ffffff;
+  --paper-2: #f3f4f1;      /* chart margin: panels, rails, quiet fills */
+  --paper-3: #e5e7e2;
+  /* ink */
+  --ink: #1a1c1e;
+  --ink-2: #44484c;
+  --ink-3: #6b7075;
+  /* the chart's own colours */
+  --land: #eedb9f;         /* buff land tint */
+  --land-2: #d6ba68;
+  --land-ink: #6a561c;
+  --shoal: #d4e6ec;        /* shallow-water tint */
+  --sea: #2f6580;          /* sounding blue: links, sea, friendly */
+  --sea-2: #214b60;
+  --sea-wash: #e6f0f3;
+  --magenta: #a3226b;      /* chart magenta: selection, focus, "now" */
+  --magenta-2: #7e1a53;
+  --magenta-wash: #f6e5ee;
+  --oxblood: #8c2f2b;      /* wax seal, failure, danger */
+  --oxblood-wash: #f6e6e4;
+  --verdigris: #2c7462;    /* success, protected */
+  --verdigris-wash: #e5f1ed;
+  --brass: var(--land-2);  /* legacy names kept so older rules still resolve */
+  --brass-2: var(--land-ink);
+  /* rules */
+  --rule: #dadcd7;
+  --rule-2: #b5b9b3;
+  /* type */
+  --serif: 'Bodoni Moda Variable', 'Bodoni 72', Didot, 'Times New Roman', serif;
+  --sans: 'Archivo Variable', 'Helvetica Neue', Arial, sans-serif;
+  --mono: var(--sans);     /* numbers use Archivo's tabular figures; no monospace costume */
+  /* depth: a real offset shadow for things that float over the map, nothing else */
+  --lift: 0 1px 0 rgba(26, 28, 30, 0.05), 0 10px 24px -14px rgba(26, 28, 30, 0.4);
+  --lift-sm: 0 1px 0 rgba(26, 28, 30, 0.06), 0 4px 10px -6px rgba(26, 28, 30, 0.32);
+  --shadow: var(--lift);
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --r-lg: 4px;
+  --r-md: 3px;
+  --r-sm: 2px;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 16px/1.5 var(--sans);
+  font-stretch: 100%;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  font-variant-numeric: tabular-nums;
+  caret-color: var(--magenta);
+  accent-color: var(--magenta);
+}
+#root { position: relative; z-index: 1; }
+::selection { background: var(--magenta-wash); color: var(--ink); }
+a { color: var(--sea); text-decoration-thickness: 1px; text-underline-offset: 3px; }
+a:hover { color: var(--sea-2); }
+h1, h2, h3, h4 { font-family: var(--sans); font-weight: 700; letter-spacing: -0.005em; margin: 0 0 0.45em; line-height: 1.15; }
+h1 { font-family: var(--serif); font-size: clamp(2.6rem, 6.4vw, 5.4rem); line-height: 0.98; letter-spacing: -0.02em; font-weight: 500; }
+h2 { font-family: var(--serif); font-size: clamp(1.7rem, 3vw, 2.4rem); font-weight: 600; letter-spacing: -0.01em; }
+h1, h2 { font-variation-settings: 'opsz' 28; } /* Bodoni at a text optical size keeps its hairlines readable on screen */
+h3 { font-size: 1.1rem; }
+.smallcaps { font-family: var(--sans); font-stretch: 112%; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; font-size: 0.85em; }
+.eyebrow { font: 600 0.8rem/1.2 var(--sans); color: var(--ink-3); }
+.mono { font-family: var(--sans); font-variant-numeric: tabular-nums; }
+.muted { color: var(--ink-3); }
+.rule { border: 0; border-top: 1px solid var(--rule); margin: 1.1rem 0; }
+.ornament { display: flex; align-items: center; justify-content: center; gap: 0.8rem; color: var(--ink-3); }
+.ornament::before, .ornament::after { content: ''; flex: 0 1 120px; height: 1px; background: var(--rule-2); }
+
+/* the chart's neatline: a ruled double border. Use on anything that should read as a printed inset. */
+.neatline { border: 1px solid var(--ink); box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--ink); }
+/* a graduated border strip, like the latitude scale on a chart's edge */
+.graduated { height: 6px; border: 1px solid var(--ink); background: repeating-linear-gradient(90deg, var(--ink) 0 18px, var(--paper) 18px 36px); }
+
+/* ---------- buttons ---------- */
+.btn {
+  appearance: none; border: 1px solid var(--rule-2); background: var(--paper); color: var(--ink);
+  font: 600 0.9rem/1 var(--sans); font-stretch: 104%; letter-spacing: 0.005em;
+  padding: 0.66rem 1rem; border-radius: var(--r-md); cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s, transform 0.12s var(--ease-out);
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; text-decoration: none; white-space: nowrap;
+}
+@media (hover: hover) { .btn:hover { background: var(--paper-2); border-color: var(--ink); color: var(--ink); } }
+.btn:active { transform: translateY(1px); }
+.btn.primary { background: var(--ink); color: #fff; border-color: var(--ink); }
+@media (hover: hover) { .btn.primary:hover { background: var(--sea-2); border-color: var(--sea-2); color: #fff; } }
+.btn.danger { background: var(--oxblood); border-color: var(--oxblood); color: #fff; }
+.btn.danger:hover { background: #6f2421; border-color: #6f2421; }
+.btn.ghost { border-color: var(--rule); background: transparent; }
+.btn.ghost:hover { background: var(--paper-2); border-color: var(--rule-2); }
+.btn.small { padding: 0.42rem 0.65rem; font-size: 0.8rem; border-radius: var(--r-sm); }
+.btn:disabled, .btn:disabled:hover { opacity: 0.45; cursor: not-allowed; transform: none; }
+.btn.big { padding: 0.95rem 1.5rem; font-size: 1rem; font-stretch: 108%; }
+.btn.big.primary { box-shadow: inset 0 0 0 3px var(--ink), inset 0 0 0 4px rgba(255, 255, 255, 0.55); }
+.btn.big.primary:hover { box-shadow: inset 0 0 0 3px var(--sea-2), inset 0 0 0 4px rgba(255, 255, 255, 0.55); }
+
+input, select, textarea {
+  font: inherit; color: var(--ink); background: var(--paper); border: 1px solid var(--rule-2);
+  border-radius: var(--r-sm); padding: 0.6rem 0.7rem; width: 100%;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+input::placeholder, textarea::placeholder { color: var(--ink-3); }
+input:hover, select:hover, textarea:hover { border-color: var(--ink-2); }
+input:focus, select:focus, textarea:focus { outline: none; border-color: var(--ink); box-shadow: 0 0 0 2px var(--magenta-wash), 0 0 0 3px var(--magenta); }
+.btn:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--magenta); outline-offset: 2px; }
+label { display: block; font-size: 0.84rem; font-weight: 600; color: var(--ink-2); margin: 1rem 0 0.35rem; }
+.error { color: var(--oxblood); font-size: 0.9rem; margin-top: 0.7rem; }
+.notice { color: var(--ink-2); background: var(--sea-wash); border: 1px solid #bcd3dc; border-radius: var(--r-sm); padding: 0.6rem 0.8rem; font-size: 0.9rem; margin: 0.9rem 0 0; }
+
+/* ---------- cards ---------- */
+.card { background: var(--paper); border: 1px solid var(--rule-2); border-radius: var(--r-md); padding: 1.4rem 1.5rem; position: relative; }
+.card.deckle { border-color: var(--ink); box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--ink); }
+
+/* thin scrollbars in the chart's own colours */
+* { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+
+/* misc */
+.loader { position: fixed; inset: 0; display: grid; place-items: center; background: var(--paper); z-index: 50; text-align: center; color: var(--ink-2); }
+.loader .compass { width: 84px; animation: spin 6s linear infinite; opacity: 0.8; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.toast { position: fixed; bottom: 74px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 0.7rem 1.1rem; z-index: 60; font-size: 0.92rem; border-radius: var(--r-sm); box-shadow: var(--lift); animation: toastIn 0.35s var(--ease-out) both; }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 12px); } }
+.show-sm { display: none !important; }
+@media (max-width: 900px) {
+  .show-sm { display: inline-flex !important; }
+  .hide-sm { display: none !important; }
+}

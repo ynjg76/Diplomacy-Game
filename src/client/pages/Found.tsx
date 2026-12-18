@@ -67,7 +67,7 @@ export function Found() {
             <div className="spots">
               {spots.map((s) => (
                 <button key={s.region} className={`spot ${spot?.region === s.region ? 'on' : ''}`} onClick={() => setSpot(s)}>
-                  <span><b style={{ fontFamily: 'var(--serif)' }}>{s.name}</b><br /><small className="muted">{map.regions[s.region].continent} · {s.holdings.map((h) => map.regions[h].name).slice(1).join(', ')}</small></span>
+                  <span><b>{s.name}</b><br /><small className="muted">{map.regions[s.region].continent} · {s.holdings.map((h) => map.regions[h].name).slice(1).join(', ')}</small></span>
                   {s.frontier && <span className="pill">frontier</span>}
                 </button>
               ))}
@@ -103,7 +103,7 @@ export function Found() {
                 {TINCTURES.map((t) => <button key={t} className={`swatch ${t === flag.second ? 'on' : ''}`} style={{ background: t, width: 20, height: 20 }} onClick={() => setFlag({ ...flag, second: t })} aria-label={`Second colour ${t}`} />)}
               </div>
               <div className="swatches" style={{ marginTop: '0.3rem' }}>
-                {['#efe6d2', '#d9b44a', '#2b2420', '#7a2e2a'].map((t) => <button key={t} className={`swatch ${t === flag.chargeColor ? 'on' : ''}`} style={{ background: t, width: 20, height: 20, borderRadius: 3 }} onClick={() => setFlag({ ...flag, chargeColor: t })} aria-label={`Charge colour ${t}`} />)}
+                {['#efe6d2', '#d9b44a', '#2b2420', '#7a2e2a'].map((t) => <button key={t} className={`swatch ${t === flag.chargeColor ? 'on' : ''}`} style={{ background: t, width: 20, height: 20 }} onClick={() => setFlag({ ...flag, chargeColor: t })} aria-label={`Charge colour ${t}`} />)}
               </div>
             </div>
           </div>

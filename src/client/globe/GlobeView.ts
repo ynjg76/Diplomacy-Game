@@ -3,6 +3,7 @@
 // tinted, outlined and highlighted on the GPU without any region geometry.
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { makeLocator, type GameMap } from '../../shared/mapgen.ts';
 import type { Unit } from '../../shared/engine.ts';
 import { latLonToVec, noisePerm } from '../../shared/rng.ts';
@@ -119,14 +120,17 @@ const frag = /* glsl */ `
       float stretch = 1.0 / max(0.15, cos(lat));
       float dd = texture(uDist, uv).r / sqrt(stretch);
       float fd = max(fwidth(dd), 1e-4);
-      col = mix(col, vec3(0.74, 0.84, 0.88), 0.32 * (1.0 - smoothstep(0.0, 2.6, dd)));
+      // the shoal band hugging the coast, paler still, as on a printed chart
+      col = mix(col, vec3(0.86, 0.925, 0.945), 0.45 * (1.0 - smoothstep(0.0, 2.8, dd)));
+      // depth contours in a thin sounding-blue ink: the first two close-set, the third further out
+      vec3 sounding = vec3(0.20, 0.38, 0.48);
       for (int k = 0; k < 3; k++) {
-        float c = k == 0 ? 3.2 : k == 1 ? 7.5 : 13.0;
-        float a = 1.0 - smoothstep(0.42 - fd, 0.42 + fd, abs(dd - c));
-        col *= 1.0 - 0.12 * a * clamp(0.9 / fd, 0.0, 1.0);
+        float c = k == 0 ? 3.0 : k == 1 ? 6.8 : 12.5;
+        float a = 1.0 - smoothstep(0.34 - fd, 0.34 + fd, abs(dd - c));
+        col = mix(col, sounding, (k == 2 ? 0.22 : 0.3) * a * clamp(0.9 / fd, 0.0, 1.0));
       }
     }
-    if (owned > 0.5) col = mix(col, col * st.rgb * 1.55, mine > 0.5 ? 0.72 : 0.58);
+    if (owned > 0.5) col = mix(col, col * st.rgb * 1.45, mine > 0.5 ? 0.74 : 0.6);
 
     // borders as anti-aliased lines of constant on-screen width
     float epx = e / fw; // distance to the border in screen pixels
@@ -139,41 +143,62 @@ const frag = /* glsl */ `
       bool nationEdge = k1 > 0.5 && k2 > 0.5 && anyOwned && (owned != owned2 || distance(st.rgb, st2.rgb) > 0.01);
       // the player's own frontier (land or coast): a bold line in their colour with a light inner glow
       bool myEdge = mine > 0.5 && (owned2 < 0.5 || st2.a > 0.9 || k2 == 0.0);
-      vec3 ink = vec3(0.13, 0.16, 0.2);
+      vec3 ink = vec3(0.10, 0.11, 0.12);
       if (myEdge) {
-        float c = 1.0 - smoothstep(2.0, 3.0, epx);
-        float glow = (1.0 - smoothstep(3.0, 9.0, epx)) * (1.0 - c);
-        float breathe = 0.55 + 0.25 * sin(uTime * 2.2);
-        col = mix(col, vec3(1.0, 0.98, 0.9), breathe * glow);
-        col = mix(col, st.rgb * 0.42, 0.95 * c);
+        // the player's own frontier: a bold rule in their colour, a paper gap that breathes
+        // softly, and a hairline inside it, like the double rule round a chart inset
+        float c = 1.0 - smoothstep(1.9, 2.8, epx);
+        float gap = (1.0 - smoothstep(2.8, 5.2, epx)) * (1.0 - c);
+        float hair = 1.0 - smoothstep(0.45, 1.0, abs(epx - 5.6));
+        float breathe = 0.5 + 0.2 * sin(uTime * 2.2);
+        col = mix(col, vec3(1.0, 0.99, 0.95), breathe * gap);
+        col = mix(col, st.rgb * 0.4, 0.7 * hair);
+        col = mix(col, st.rgb * 0.38, 0.96 * c);
       } else if (nationEdge) {
-        vec3 nc = (owned > 0.5 ? st.rgb : st2.rgb) * 0.5;
-        float c = 1.0 - smoothstep(1.1, 2.1, epx);
-        col = mix(col, nc, 0.9 * c);
+        vec3 nc = (owned > 0.5 ? st.rgb : st2.rgb) * 0.45;
+        float c = 1.0 - smoothstep(1.0, 1.9, epx);
+        col = mix(col, nc, 0.92 * c);
       } else if (coast) {
-        float c = 1.0 - smoothstep(0.35, 1.25, epx);
-        col = mix(col, ink, 0.7 * c);
+        // the inked coastline
+        float c = 1.0 - smoothstep(0.45, 1.35, epx);
+        col = mix(col, ink, 0.9 * c);
       } else if (k1 > 0.5 && k2 > 0.5) {
-        float c = 1.0 - smoothstep(0.0, 0.9, epx);
-        col = mix(col, ink, (0.16 + 0.14 * uDetail) * c);
+        float c = 1.0 - smoothstep(0.0, 0.85, epx);
+        col = mix(col, vec3(0.30, 0.25, 0.17), (0.22 + 0.16 * uDetail) * c);
       } else if (k1 == 0.0 && k2 == 0.0) {
-        float c = 1.0 - smoothstep(0.0, 0.9, epx);
-        col = mix(col, vec3(0.2, 0.3, 0.38), (0.05 + 0.1 * uDetail) * c);
+        // sea limits as a pecked line, like maritime boundaries on a chart. The dash runs
+        // along the shared edge in screen pixels and is symmetric, so both sides agree.
+        vec3 tng = cross(s1 + s2, s1 - s2);
+        float along = dot(p, tng / max(length(tng), 1e-6)) / fw;
+        float dash = step(0.22, abs(fract(along / 9.0) - 0.5));
+        float c = 1.0 - smoothstep(0.0, 0.85, epx);
+        col = mix(col, vec3(0.16, 0.32, 0.42), (0.07 + 0.27 * uDetail) * c * dash);
       }
     }
     // highlights: legal targets pulse, selection glows
     float pulse = 0.5 + 0.5 * sin(uTime * 4.0);
-    if (uAnyHi > 0.5 && hi.r < 0.5 && hi.g < 0.5) col *= 0.8;
-    if (hi.r > 0.5) col = mix(col, vec3(0.98, 0.84, 0.45), 0.3 + 0.18 * pulse);
-    if (hi.g > 0.5) col = mix(col, vec3(1.0, 0.97, 0.88), 0.4);
+    // chart magenta (#a3226b) marks what needs the player now; oxblood (#8c2f2b) marks danger
+    vec3 magenta = vec3(0.639, 0.133, 0.42);
+    if (uAnyHi > 0.5 && hi.r < 0.5 && hi.g < 0.5) col = mix(col * 0.9, vec3(0.95, 0.955, 0.945), 0.32);
+    if (hi.r > 0.5) col = mix(mix(col, vec3(0.965, 0.898, 0.933), 0.42 + 0.1 * pulse), magenta, 0.06);
+    if (hi.g > 0.5) col = mix(col, vec3(1.0, 0.985, 0.99), 0.38);
     if (hi.b > 0.5) col = mix(col, vec3(1.0), 0.16);
-    if (hi.a > 0.5 && hi.a < 0.9) col = mix(col, vec3(0.55, 0.18, 0.17), 0.35);
+    if (hi.a > 0.5 && hi.a < 0.9) col = mix(col, vec3(0.549, 0.184, 0.169), 0.35);
+    // a magenta rule round the selected region and round each legal target
+    if (id2 >= 0 && (hi.r > 0.5 || hi.g > 0.5)) {
+      vec4 h2 = fetch(uHi, id2);
+      bool edgeSel = hi.g > 0.5 && h2.g < 0.5;
+      bool edgeTgt = hi.r > 0.5 && h2.r < 0.5 && h2.g < 0.5;
+      float w = edgeSel ? 2.6 : 1.6;
+      float c = (edgeSel || edgeTgt) ? 1.0 - smoothstep(w - 0.8, w, epx) : 0.0;
+      col = mix(col, magenta, (edgeSel ? 0.95 : 0.6 + 0.3 * pulse) * c);
+    }
     // light: soft terminator, never fully dark
     if (uFlat < 0.5) {
       float d = dot(normalize(vNormalW), normalize(uSun));
-      float l = smoothstep(-0.3, 0.45, d);
-      col *= mix(0.62, 1.06, l);
-      col += vec3(0.04, 0.03, 0.0) * smoothstep(0.2, 1.0, d);
+      float l = smoothstep(-0.35, 0.45, d);
+      col *= mix(0.74, 1.03, l);
+      col += vec3(0.02, 0.015, 0.0) * smoothstep(0.2, 1.0, d);
     }
     fragColor = vec4(col, 1.0);
   }`;
@@ -181,9 +206,21 @@ const frag = /* glsl */ `
 const atmoVert = /* glsl */ `
   varying vec3 vN; varying vec3 vV;
   void main() { vN = normalize(normalMatrix * normal); vec4 mv = modelViewMatrix * vec4(position, 1.0); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`;
+// No glow round the globe: a graduated ring instead, like the latitude scale on a chart's edge.
+// e falls to 0 at the shell's silhouette; e / fwidth(e) is roughly twice the distance in pixels.
 const atmoFrag = /* glsl */ `
   varying vec3 vN; varying vec3 vV; uniform vec3 uColor;
-  void main() { float f = pow(1.0 - abs(dot(vN, vV)), 3.0); gl_FragColor = vec4(uColor, f * 0.55); }`;
+  void main() {
+    float e = abs(dot(vN, vV));
+    float px = e / max(fwidth(e), 1e-5);
+    float outer = 1.0 - smoothstep(1.0, 2.2, px);
+    float inner = 1.0 - smoothstep(0.7, 1.8, abs(px - 10.0));
+    float t = atan(vN.y, vN.x) * 36.0 / 3.14159265;
+    float ft = min(fwidth(t), 0.5);
+    float bar = smoothstep(0.5 - ft, 0.5 + ft, abs(fract(t) - 0.5) * 2.0) * (1.0 - smoothstep(9.0, 10.0, px));
+    float a = max(max(outer, inner), bar * 0.88);
+    gl_FragColor = vec4(uColor, a);
+  }`;
 
 export class GlobeView {
   renderer: THREE.WebGLRenderer;
@@ -281,8 +318,8 @@ export class GlobeView {
     this.globe = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 96), this.mat);
     this.plane = new THREE.Mesh(new THREE.PlaneGeometry(4, 2), this.mat);
     this.plane.visible = false;
-    this.atmo = new THREE.Mesh(new THREE.SphereGeometry(1.06, 64, 32), new THREE.ShaderMaterial({
-      vertexShader: atmoVert, fragmentShader: atmoFrag, uniforms: { uColor: { value: new THREE.Color('#a9c9e2') } },
+    this.atmo = new THREE.Mesh(new THREE.SphereGeometry(1.045, 128, 64), new THREE.ShaderMaterial({
+      vertexShader: atmoVert, fragmentShader: atmoFrag, uniforms: { uColor: { value: new THREE.Color('#1a1c1e') } },
       transparent: true, side: THREE.BackSide, depthWrite: false,
     }));
     this.scene.add(this.globe, this.plane, this.atmo, this.unitGroup, this.arrowGroup, this.markerGroup);
@@ -301,6 +338,9 @@ export class GlobeView {
     if (opts.interactive === false) { this.controls.enableZoom = false; }
 
     this.buildMarkers();
+    // canvas lettering only uses a web font once it has loaded: ask for the chart faces, then redraw
+    document.fonts?.load?.('700 11px "Archivo Variable"').then(() => document.fonts.load('italic 500 13px "Bodoni Moda Variable"'))
+      .then(() => { this.labelDirty = true; }, () => {});
     this.bindPointer(opts.interactive !== false);
     this.ro = new ResizeObserver(() => this.resize());
     this.ro.observe(el);
@@ -428,11 +468,28 @@ export class GlobeView {
       const g = new THREE.ShapeGeometry(s); g.translate(-0.003, 0.007, 0); return g; })(),
     tower: (() => { const g = new THREE.CylinderGeometry(0.006, 0.008, 0.012, 6); g.translate(0, 0.006, 0); return g; })(),
     ring: new THREE.RingGeometry(0.0075, 0.0105, 24),
+    // the chart's town symbol: a paper disc, an ink ring and a centre point, in one mesh
+    holding: (() => {
+      const part = (g: THREE.BufferGeometry, c: number) => {
+        const n = g.getAttribute('position').count;
+        g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3).fill(c), 3));
+        return g;
+      };
+      return mergeGeometries([
+        part(new THREE.CircleGeometry(0.0098, 32), 1),
+        part(new THREE.RingGeometry(0.0079, 0.0108, 32), 0.1),
+        part(new THREE.CircleGeometry(0.0029, 16), 0.1),
+      ]);
+    })(),
   };
+  private holdingMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
   private mats = new Map<string, THREE.Material>();
   private matFor(color: string, kind: 'solid' | 'flat' = 'solid') {
     const k = color + kind;
-    if (!this.mats.has(k)) this.mats.set(k, kind === 'solid' ? new THREE.MeshLambertMaterial({ color }) : new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide, transparent: true, opacity: 0.95 }));
+    // the renderer writes linear values straight out, as the globe shader does, so take the hex
+    // as-is: an arrow then prints in the same magenta or nation colour as the rest of the chart
+    const c = new THREE.Color().setStyle(color, THREE.LinearSRGBColorSpace);
+    if (!this.mats.has(k)) this.mats.set(k, kind === 'solid' ? new THREE.MeshLambertMaterial({ color: c }) : new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, opacity: 0.95 }));
     return this.mats.get(k)!;
   }
   private orient(obj: THREE.Object3D, p: THREE.Vector3) {
@@ -445,7 +502,7 @@ export class GlobeView {
     this.markerGroup.clear();
     for (const r of this.map.regions) {
       if (!r.holding) continue;
-      const m = new THREE.Mesh(this.geo.ring, this.matFor('#16202b', 'flat'));
+      const m = new THREE.Mesh(this.geo.holding, this.holdingMat);
       const p = this.pos(r.id, 0.0015);
       m.position.copy(p);
       m.lookAt(p.clone().add(this.normal(p)));
@@ -462,31 +519,66 @@ export class GlobeView {
     const x = c.getContext('2d')!;
     x.scale(2, 2);
     x.lineJoin = 'round'; x.lineCap = 'round';
-    const ink = '#16202b', paper = '#ffffff';
-    // soft drop shadow so tokens sit on the map
-    x.fillStyle = 'rgba(22,32,43,0.25)';
-    x.beginPath(); x.ellipse(48, 86, 22, 6, 0, 0, Math.PI * 2); x.fill();
-    if (mine) { // a bright ring under the player's own tokens
-      x.fillStyle = 'rgba(255,255,255,0.95)'; x.strokeStyle = '#c2933a'; x.lineWidth = 4;
-      x.beginPath(); x.ellipse(48, 84, 30, 9, 0, 0, Math.PI * 2); x.fill(); x.stroke();
+    // one engraved style for every piece: ink outline, a paper rule inside it, the nation's
+    // colour as the field, and the emblem cut in paper with an ink edge so it reads on any colour
+    const ink = '#1a1c1e', paper = '#ffffff';
+    const emblem = (path: () => void) => {
+      x.strokeStyle = ink; x.lineWidth = 6.4; x.beginPath(); path(); x.stroke();
+      x.strokeStyle = paper; x.lineWidth = 3; x.beginPath(); path(); x.stroke();
+    };
+    if (kind !== 'garrison') {
+      // the piece stands on a pin, so its exact place on the map is a point, not a smudge
+      x.fillStyle = 'rgba(26,28,30,0.16)';
+      x.beginPath(); x.ellipse(50, 87, 17, 3.6, 0, 0, Math.PI * 2); x.fill();
+      if (mine) { // the player's own pieces stand in a gold ring
+        x.fillStyle = 'rgba(255,255,255,0.92)'; x.beginPath(); x.ellipse(48, 85, 27, 8, 0, 0, Math.PI * 2); x.fill();
+        x.strokeStyle = '#d6ba68'; x.lineWidth = 4.5; x.stroke();
+        x.strokeStyle = '#6a561c'; x.lineWidth = 1.2; x.beginPath(); x.ellipse(48, 85, 29.5, 10.2, 0, 0, Math.PI * 2); x.stroke();
+      }
+      x.strokeStyle = ink; x.lineWidth = 2.4; x.beginPath(); x.moveTo(48, 74); x.lineTo(48, 84); x.stroke();
+      x.fillStyle = ink; x.beginPath(); x.arc(48, 85, 2.6, 0, Math.PI * 2); x.fill();
     }
     if (kind === 'legion') {
-      x.beginPath();
-      x.moveTo(48, 8); x.lineTo(78, 18); x.lineTo(78, 44); x.bezierCurveTo(78, 64, 64, 76, 48, 84); x.bezierCurveTo(32, 76, 18, 64, 18, 44); x.lineTo(18, 18); x.closePath();
-      x.fillStyle = color; x.fill(); x.lineWidth = 5; x.strokeStyle = ink; x.stroke();
-      x.strokeStyle = paper; x.lineWidth = 6;
-      x.beginPath(); x.moveTo(48, 22); x.lineTo(48, 66); x.moveTo(32, 38); x.lineTo(64, 38); x.stroke();
+      // a square field with crossed swords
+      x.fillStyle = ink; x.fillRect(17, 12, 62, 62);
+      x.fillStyle = paper; x.fillRect(20, 15, 56, 56);
+      x.fillStyle = color; x.fillRect(22.5, 17.5, 51, 51);
+      x.strokeStyle = ink; x.lineWidth = 1.2; x.strokeRect(22.5, 17.5, 51, 51);
+      emblem(() => {
+        x.moveTo(34, 29); x.lineTo(62, 57); x.moveTo(62, 29); x.lineTo(34, 57);
+        x.moveTo(60.5, 48.5); x.lineTo(53.5, 55.5); x.moveTo(35.5, 48.5); x.lineTo(42.5, 55.5);
+      });
     } else if (kind === 'fleet') {
-      x.beginPath(); x.arc(48, 46, 34, 0, Math.PI * 2); x.fillStyle = color; x.fill(); x.lineWidth = 5; x.strokeStyle = ink; x.stroke();
-      x.fillStyle = paper; x.strokeStyle = ink; x.lineWidth = 2.5;
-      x.beginPath(); x.moveTo(26, 52); x.lineTo(70, 52); x.lineTo(62, 64); x.lineTo(34, 64); x.closePath(); x.fill(); x.stroke();
-      x.beginPath(); x.moveTo(48, 50); x.lineTo(48, 22); x.lineTo(64, 46); x.closePath(); x.fill(); x.stroke();
-      x.beginPath(); x.moveTo(45, 26); x.lineTo(32, 46); x.lineTo(45, 46); x.closePath(); x.fill(); x.stroke();
+      // a round field with an anchor
+      x.fillStyle = ink; x.beginPath(); x.arc(48, 43, 34, 0, Math.PI * 2); x.fill();
+      x.fillStyle = paper; x.beginPath(); x.arc(48, 43, 31, 0, Math.PI * 2); x.fill();
+      x.fillStyle = color; x.beginPath(); x.arc(48, 43, 28.5, 0, Math.PI * 2); x.fill();
+      x.strokeStyle = ink; x.lineWidth = 1.2; x.beginPath(); x.arc(48, 43, 28.5, 0, Math.PI * 2); x.stroke();
+      emblem(() => {
+        x.moveTo(48, 30); x.lineTo(48, 62);
+        x.moveTo(39, 34.5); x.lineTo(57, 34.5);
+        x.moveTo(33.4, 48.2); x.arc(48, 45, 15, Math.PI * 0.93, Math.PI * 0.07, true);
+      });
+      x.strokeStyle = ink; x.lineWidth = 6; x.beginPath(); x.arc(48, 25.5, 3.6, 0, Math.PI * 2); x.stroke();
+      x.strokeStyle = paper; x.lineWidth = 2.6; x.beginPath(); x.arc(48, 25.5, 3.6, 0, Math.PI * 2); x.stroke();
     } else {
-      x.fillStyle = color; x.strokeStyle = ink; x.lineWidth = 4;
-      x.beginPath(); x.moveTo(28, 82); x.lineTo(30, 30); x.lineTo(26, 30); x.lineTo(26, 16); x.lineTo(36, 16); x.lineTo(36, 22); x.lineTo(44, 22); x.lineTo(44, 16); x.lineTo(52, 16); x.lineTo(52, 22); x.lineTo(60, 22); x.lineTo(60, 16); x.lineTo(70, 16); x.lineTo(70, 30); x.lineTo(66, 30); x.lineTo(68, 82); x.closePath();
-      x.fill(); x.stroke();
-      x.fillStyle = ink; x.fillRect(43, 60, 10, 22);
+      // a free city's guard: a grey fort tower, engraved, standing on the town symbol
+      x.fillStyle = 'rgba(26,28,30,0.16)';
+      x.beginPath(); x.ellipse(50, 85, 19, 3.6, 0, 0, Math.PI * 2); x.fill();
+      const tower = () => {
+        x.moveTo(31, 84); x.lineTo(33, 34); x.lineTo(28, 34); x.lineTo(28, 18); x.lineTo(37, 18); x.lineTo(37, 24);
+        x.lineTo(44, 24); x.lineTo(44, 18); x.lineTo(52, 18); x.lineTo(52, 24); x.lineTo(59, 24); x.lineTo(59, 18);
+        x.lineTo(68, 18); x.lineTo(68, 34); x.lineTo(63, 34); x.lineTo(65, 84); x.closePath();
+      };
+      x.fillStyle = color; x.beginPath(); tower(); x.fill();
+      // engraved shading on the shadow side
+      x.save(); x.beginPath(); tower(); x.clip();
+      x.strokeStyle = 'rgba(26,28,30,0.55)'; x.lineWidth = 1.1;
+      x.beginPath(); for (let yy = 22; yy < 86; yy += 4) { x.moveTo(54, yy); x.lineTo(70, yy); } x.stroke();
+      x.restore();
+      x.strokeStyle = ink; x.lineWidth = 3.2; x.lineJoin = 'miter'; x.beginPath(); tower(); x.stroke();
+      x.lineWidth = 2; x.beginPath(); x.moveTo(30, 34); x.lineTo(66, 34); x.stroke();
+      x.fillStyle = ink; x.beginPath(); x.moveTo(42, 84); x.lineTo(42, 66); x.arc(48, 66, 6, Math.PI, 0); x.lineTo(54, 84); x.closePath(); x.fill();
     }
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.NoColorSpace;
@@ -512,7 +604,7 @@ export class GlobeView {
     this.arrowGroup.clear();
     for (const a of this.arrows) {
       if (a.kind === 'hold') {
-        const m = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.024, 32), this.matFor(a.color, 'flat'));
+        const m = new THREE.Mesh(new THREE.RingGeometry(0.02, 0.024, 32), this.matFor(a.failed ? '#8c2f2b' : chartInk(a.color), 'flat'));
         const p = this.pos(a.from, 0.003); m.position.copy(p); m.lookAt(p.clone().add(this.normal(p)));
         this.arrowGroup.add(m);
         continue;
@@ -530,7 +622,7 @@ export class GlobeView {
       for (let i = 0; i <= N; i++) pts.push(this.arcPoint(sP, endP, i / N, a.kind === 'move' ? 0.025 : 0.018));
       const curve = new THREE.CatmullRomCurve3(pts);
       const radius = a.kind === 'move' ? 0.0028 : 0.0016;
-      const col = a.failed ? '#7a2e2a' : a.color;
+      const col = a.failed ? '#8c2f2b' : chartInk(a.color);
       const mat = this.matFor(col, 'flat') as THREE.MeshBasicMaterial;
       const tube = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, radius, 6, false), mat);
       if (a.faint) { tube.material = mat.clone(); (tube.material as THREE.MeshBasicMaterial).opacity = 0.45; }
@@ -657,7 +749,7 @@ export class GlobeView {
     this.mat.uniforms.uDetail.value = dist < 2.2 ? 1 : 0;
     // keep tokens readable at any zoom
     const s = this.flat ? Math.max(0.45, Math.min(1.3, dist / 2.2)) : Math.max(0.55, Math.min(1.2, (dist - 1) * 0.6));
-    const tok = (this.flat ? 0.05 : 0.042) * s;
+    const tok = (this.flat ? 0.054 : 0.045) * s;
     this.unitGroup.children.forEach((c) => { const un = (c.userData.unit as Unit).nation; const k = un === 0 ? 0.72 : un === this.mine ? 1.12 : 1; c.scale.set(tok * k, tok * k, 1); });
     this.markerGroup.children.forEach((c) => c.scale.setScalar(s));
     this.controls.rotateSpeed = this.flat ? 0.5 : Math.max(0.08, Math.min(0.6, (dist - 1) * 0.35));
@@ -682,20 +774,29 @@ export class GlobeView {
     };
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineJoin = 'round'; ctx.miterLimit = 2;
-    // White halo under dark type keeps every name readable on land, sea and nation colours alike.
-    const SANS = '"Source Sans 3", "Segoe UI", system-ui, sans-serif';
-    const SERIF = '"Fraunces Variable", Georgia, serif';
-    const draw = (text: string, x: number, y: number, font: string, color: string, spacing: number, halo = 'rgba(255,255,255,0.92)') => {
+    // Chart lettering. Land in Archivo: holdings in close-set capitals, plain regions in quieter
+    // lower case, nations in wide spaced capitals. Water in Bodoni Moda italic, like the
+    // engraved sea names on an admiralty chart. A paper halo keeps each name clear of the linework.
+    const SANS = '"Archivo Variable", "Helvetica Neue", Arial, sans-serif';
+    const SERIF = '"Bodoni Moda Variable", "Bodoni 72", Didot, "Times New Roman", serif';
+    const INK = '#1a1c1e', INK2 = '#44484c', SEA = '#214b60';
+    const PAPER_HALO = 'rgba(255,255,255,0.9)', LAND_HALO = 'rgba(250,244,222,0.88)', SEA_HALO = 'rgba(226,238,243,0.7)';
+    const c2 = ctx as unknown as { letterSpacing?: string; fontStretch?: string };
+    const setFont = (font: string, spacing: number, stretch = 'normal') => {
       ctx.font = font;
-      (ctx as any).letterSpacing = spacing + 'px';
+      c2.letterSpacing = spacing + 'px';
+      if ('fontStretch' in ctx) c2.fontStretch = stretch;
+    };
+    const draw = (text: string, x: number, y: number, font: string, color: string, spacing: number, halo = PAPER_HALO, stretch = 'normal', haloW = 3.2) => {
+      setFont(font, spacing, stretch);
       const m = ctx.measureText(text);
       const w = m.width + 10, h = 16;
       if (!fits(x - w / 2, y - h / 2, w, h)) return;
-      ctx.lineWidth = halo.startsWith('rgba(255') ? 4 : 2.5; ctx.strokeStyle = halo;
+      ctx.lineWidth = haloW; ctx.strokeStyle = halo;
       ctx.strokeText(text, x, y);
       ctx.fillStyle = color; ctx.fillText(text, x, y);
     };
-    // nation names over their lands; the player's own in a dark pill so it is found at a glance
+    // nation names over their lands; the player's own in a ruled chart cartouche, found at a glance
     if (level < 2) {
       for (const [id, p, size] of this.nationCentres()) {
         const s = this.project(p);
@@ -703,16 +804,28 @@ export class GlobeView {
         const nat = this.nations.find((n) => n.id === id);
         if (!nat?.name) continue;
         if (id === this.mine) {
-          ctx.font = `700 13px ${SANS}`; (ctx as any).letterSpacing = '0.2px';
-          const w = ctx.measureText(nat.name).width + 22, h = 24;
+          const label = nat.name.toUpperCase();
+          setFont(`700 11px ${SANS}`, 1.3, 'semi-expanded');
+          const tw = ctx.measureText(label).width;
+          const w = Math.round(tw + 36), h = 26;
           if (!fits(s.x - w / 2, s.y - 30 - h / 2, w, h)) continue;
           s.y -= 30; // sit above the capital's token, not on it
-          ctx.fillStyle = '#16202b'; ctx.beginPath(); (ctx as any).roundRect(s.x - w / 2, s.y - h / 2, w, h, 12); ctx.fill();
-          ctx.beginPath(); ctx.moveTo(s.x - 5, s.y + h / 2 - 0.5); ctx.lineTo(s.x + 5, s.y + h / 2 - 0.5); ctx.lineTo(s.x, s.y + h / 2 + 5); ctx.fill();
-          ctx.fillStyle = nat.color; ctx.beginPath(); ctx.arc(s.x - w / 2 + 11, s.y, 4, 0, Math.PI * 2); ctx.fill();
-          ctx.fillStyle = '#fff'; ctx.fillText(nat.name, s.x + 5, s.y + 0.5);
+          const x0 = Math.round(s.x - w / 2) + 0.5, y0 = Math.round(s.y - h / 2) + 0.5;
+          // offset shadow, paper ground, then the neatline: ink rule, paper gap, ink hairline
+          ctx.fillStyle = 'rgba(26,28,30,0.18)'; ctx.fillRect(x0 + 1, y0 + 3, w, h);
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(x0, y0, w, h);
+          ctx.strokeStyle = INK; ctx.lineWidth = 1.4; ctx.strokeRect(x0, y0, w, h);
+          ctx.lineWidth = 0.8; ctx.strokeRect(x0 + 2.5, y0 + 2.5, w - 5, h - 5);
+          // a leader tick down to the capital
+          ctx.lineWidth = 1.4; ctx.beginPath(); ctx.moveTo(s.x, y0 + h); ctx.lineTo(s.x, y0 + h + 7); ctx.stroke();
+          // the nation's colour as a small square swatch
+          ctx.fillStyle = nat.color; ctx.fillRect(x0 + 8, s.y - 4, 8, 8);
+          ctx.lineWidth = 1; ctx.strokeRect(x0 + 8, s.y - 4, 8, 8);
+          ctx.textAlign = 'left';
+          ctx.fillStyle = INK; ctx.fillText(label, x0 + 22, s.y + 0.5);
+          ctx.textAlign = 'center';
         } else if (level === 1 || size >= 3) {
-          draw(nat.name, s.x, s.y, `700 ${size >= 5 ? 13 : 12}px ${SANS}`, shade(nat.color, 0.55), 0.3);
+          draw(nat.name.toUpperCase(), s.x, s.y, `700 ${size >= 5 ? 11.5 : 10.5}px ${SANS}`, shade(nat.color, 0.5), 1.6, PAPER_HALO, 'expanded', 3.6);
         }
       }
     }
@@ -721,7 +834,9 @@ export class GlobeView {
       for (const [name, p] of this.continentCentres()) {
         const s = this.project(p);
         const sea = name.startsWith('the');
-        if (s) draw(name.replace(/^the /, ''), s.x, s.y, sea ? `italic 500 16px ${SERIF}` : `700 14px ${SANS}`, sea ? 'rgba(244,248,251,0.95)' : '#16202b', sea ? 0.4 : 1.5, sea ? 'rgba(28,56,80,0.35)' : undefined);
+        if (!s) continue;
+        if (sea) draw(name.replace(/^the /, ''), s.x, s.y, `italic 500 19px ${SERIF}`, SEA, 0.8, SEA_HALO, 'normal', 2.6);
+        else draw(name.toUpperCase(), s.x, s.y, `600 12px ${SANS}`, INK, 3.4, PAPER_HALO, 'expanded', 3.6);
       }
       return;
     }
@@ -732,8 +847,10 @@ export class GlobeView {
     for (const r of regions) {
       const s = this.project(this.posLL(r.lat, r.lon, 0.003));
       if (!s) continue;
-      if (r.type === 'land') draw(r.name, s.x, s.y + 15, `${r.holding ? 700 : 600} ${r.holding ? 12.5 : 11.5}px ${SANS}`, r.holding ? '#16202b' : '#2d3946', 0.2);
-      else draw(r.name, s.x, s.y, `italic 450 12.5px ${SERIF}`, 'rgba(240,246,250,0.9)', 0.3, 'rgba(28,56,80,0.3)');
+      if (r.type === 'land') {
+        if (r.holding) draw(r.name.toUpperCase(), s.x, s.y + 16, `700 10.5px ${SANS}`, INK, 0.9, LAND_HALO, 'semi-condensed', 3.4);
+        else draw(r.name, s.x, s.y + 15, `500 11px ${SANS}`, INK2, 0.15, LAND_HALO, 'semi-condensed', 3);
+      } else draw(r.name, s.x, s.y, `italic 500 13px ${SERIF}`, SEA, 0.4, SEA_HALO, 'normal', 2.4);
     }
   }
   private project(p: THREE.Vector3): { x: number; y: number } | null {
@@ -791,6 +908,11 @@ export class GlobeView {
     this.renderer.dispose();
     this.el.innerHTML = '';
   }
+}
+
+/** The player's own orders arrive in plain ink; on the chart they are the active orders, so chart magenta. */
+function chartInk(color: string) {
+  return color.toLowerCase() === '#16202b' ? '#a3226b' : color;
 }
 
 /** Darken a hex colour toward ink so nation names stay readable on their own wash. */

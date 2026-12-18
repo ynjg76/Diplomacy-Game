@@ -5,6 +5,10 @@ import { useEffect, useRef, useState, type RefObject } from 'react';
 export const reducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
+/** Clipped reveals (an inset unrolling like a chart) start with no visible area, which an
+ *  IntersectionObserver may never report as on screen, so they are watched through their parent. */
+const CLIPPED = new Set(['unroll']);
+
 /** Adds `.in` to every [data-reveal] / [data-inview] inside root once it scrolls into view. */
 export function useReveal(root: RefObject<HTMLElement | null>, deps: unknown[] = []) {
   useEffect(() => {
@@ -16,10 +20,16 @@ export function useReveal(root: RefObject<HTMLElement | null>, deps: unknown[] =
       return;
     }
     el.classList.add('reveal-on');
+    const watch = new Map<Element, HTMLElement[]>();
+    items.forEach((i) => {
+      if (i.classList.contains('in')) return;
+      const t = CLIPPED.has(i.dataset.reveal ?? '') && i.parentElement ? i.parentElement : i;
+      watch.set(t, [...(watch.get(t) ?? []), i]);
+    });
     const io = new IntersectionObserver((entries) => {
-      for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+      for (const e of entries) if (e.isIntersecting) { watch.get(e.target)?.forEach((i) => i.classList.add('in')); io.unobserve(e.target); }
     }, { rootMargin: '0px 0px -12% 0px', threshold: 0.12 });
-    items.forEach((i) => { if (!i.classList.contains('in')) io.observe(i); });
+    watch.forEach((_, t) => io.observe(t));
     return () => io.disconnect();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, deps);
