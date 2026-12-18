@@ -140,7 +140,7 @@ export const CHAPTERS: Chapter[] = [
       <dl className="ctl">
         <dt>Click your unit</dt><dd>Selects it. The places it can reach glow, and an arrow follows your cursor.</dd>
         <dt>Click a glowing region</dt><dd>Moves there. You can also drag the unit straight onto it.</dd>
-        <dt>Order bar</dt><dd>Appears at the bottom with Hold, Move, Support and Convoy. Support and Convoy take two clicks: first the unit you help or carry, then where it goes.</dd>
+        <dt>Order bar</dt><dd>Appears at the bottom with Hold, Move, Support and Convoy. Support and Convoy take two clicks: first the unit you help or carry, then where it goes. When you convoy one of your own legions, its matching move is set for you.</dd>
         <dt>After each order</dt><dd>The next unit without an order is picked for you.</dd>
         <dt>Orders panel</dt><dd>On the left. Lists every unit and its order. Click one to change it, or use “Hold the other units” to finish quickly.</dd>
       </dl>
