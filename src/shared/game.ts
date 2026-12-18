@@ -13,6 +13,16 @@ export const PROTECTION_DAYS = 3;
 export const DORMANT_AFTER = 7;
 export const MUSTER_EVERY = 7;
 
+/** A one-off world event: a meteorite falls on Temaikhan when Day 40 resolves. */
+export const METEOR = { day: 40, region: 112, name: 'Temaikhan', radius: 7, warnFrom: 35 };
+/** Every region within `radius` border crossings of the impact site (any terrain but ice). */
+export function meteorZone(map: GameMap): number[] {
+  const d = bfs(map, [METEOR.region]);
+  const out: number[] = [];
+  d.forEach((v, i) => { if (v >= 0 && v <= METEOR.radius) out.push(i); });
+  return out;
+}
+
 export interface Flag { field: string; division: string; second: string; charge: string; chargeColor: string }
 export interface Nation {
   id: number; name: string; motto: string; color: string; flag: Flag; culture: string;
@@ -33,6 +43,8 @@ export interface DayReport {
   captures: Capture[]; built: Unit[]; disbanded: Unit[];
   headlines: string[];
   holdings: Record<number, number>;
+  /** Set on the day the meteorite fell: the struck regions and the units it destroyed. */
+  impact?: { center: number; regions: number[]; destroyed: Unit[]; ruined: Capture[] };
 }
 export interface World {
   day: number; nextTickAt: number; units: Unit[]; owner: number[]; nations: Nation[]; nextNationId: number;
@@ -426,6 +438,18 @@ export class Game {
       }
     }
 
+    // 5b. the meteorite: every unit in the blast zone is destroyed and its land falls to ruin (unowned)
+    let impact: DayReport['impact'];
+    if (day === METEOR.day && map.regions[METEOR.region]) {
+      const zone = meteorZone(map), inZone = new Set(zone);
+      const destroyed = w.units.filter((u) => inZone.has(u.region));
+      w.units = w.units.filter((u) => !inZone.has(u.region));
+      const ruined: Capture[] = [];
+      for (const r of zone) if (w.owner[r] > 0) { ruined.push({ region: r, from: w.owner[r], to: 0 }); w.owner[r] = 0; }
+      for (const n of Object.values(this.db.standing)) n.builds = (n.builds ?? []).filter((b) => !inZone.has(b.region));
+      impact = { center: METEOR.region, regions: zone, destroyed, ruined };
+    }
+
     // 6. falls, dormancy
     const headlines: string[] = [];
     for (const n of w.nations) {
@@ -483,6 +507,14 @@ export class Game {
     const battles = adj.dislodged.filter((d) => d.unit.nation > 0);
     const bounces = adj.results.filter((r) => r.order.kind === 'move' && !r.success && r.nation > 0).length;
     const lines = [...takes, ...headlines];
+    if (impact) {
+      const lost = impact.destroyed.filter((u) => u.nation > 0).length;
+      const cities = impact.ruined.filter((c) => map.regions[c.region].holding).length;
+      lines.unshift(`A meteorite strikes ${METEOR.name}! Everything within ${METEOR.radius} regions is laid waste: ${lost} ${lost === 1 ? 'army' : 'armies'} destroyed, ${cities} ${cities === 1 ? 'city' : 'cities'} left in ruins and unclaimed.`);
+    } else if (day >= METEOR.warnFrom && day < METEOR.day) {
+      const left = METEOR.day - day;
+      lines.push(`A burning star grows in the sky over ${METEOR.name}. Astronomers warn it will fall when Day ${METEOR.day} resolves, ${left === 1 ? 'tomorrow' : `in ${left} days`}, scorching everything within ${METEOR.radius} regions.`);
+    }
     if (battles.length) lines.push(`${battles.length} ${battles.length === 1 ? 'army was' : 'armies were'} driven from the field; ${retreatOut.filter((r) => r.to === null && r.unit.nation > 0).length} did not survive the retreat.`);
     if (bounces) lines.push(`${bounces} ${bounces === 1 ? 'attack' : 'attacks'} broke against equal force.`);
     if (muster) lines.push(`Muster Day: ${built.length} new units raised, ${disbanded.length} disbanded.`);
@@ -493,6 +525,7 @@ export class Game {
     const report: DayReport = {
       day, resolvedAt: this.deps.now(), muster, before, after: w.units.map((u) => ({ ...u })),
       results, dislodged: retreatOut, captures, built, disbanded, headlines: lines, holdings,
+      ...(impact ? { impact } : {}),
     };
     this.db.reports.push(report);
     if (this.db.reports.length > 120) this.db.reports.splice(0, this.db.reports.length - 120);
