@@ -7,8 +7,8 @@ const P = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLineca
 export function Icon({ name, size = 18 }: { name: string; size?: number }) {
   const s = { width: size, height: size, viewBox: '0 0 24 24', 'aria-hidden': true } as const;
   switch (name) {
-    case 'legion': return <svg {...s}><g {...P}><path d="M12 3.2l6.5 2.6v5.1c0 4.4-2.8 7.9-6.5 9.9-3.7-2-6.5-5.5-6.5-9.9V5.8z" /><path d="M8.8 10.2h6.4M12 7.2v9.6" /></g></svg>;
-    case 'fleet': return <svg {...s}><g {...P}><path d="M3.5 15.5h17l-2.6 3.8H6.1z" /><path d="M12 15.5V3.5M12 4.5l5.8 9H12M12 6.8l-4.6 6.7H12" /></g></svg>;
+    case 'legion': return <svg {...s}><g {...P}><rect x="4" y="4" width="16" height="16" rx="1" /><path d="M8 8l8 8M16 8l-8 8M7 11l2-2M15 9l2 2" /></g></svg>;
+    case 'fleet': return <svg {...s}><g {...P}><circle cx="12" cy="12" r="9" /><path d="M12 7v10M9.5 9h5M7.5 13.5c.8 2 2.4 3.5 4.5 3.5s3.7-1.5 4.5-3.5" /><circle cx="12" cy="6.6" r="1.1" /></g></svg>;
     case 'holding': return <svg {...s}><g {...P}><path d="M4 20.5V9.5h3v2h2.5V6.5L12 4l2.5 2.5v5H17v-2h3v11z" /><path d="M10.2 20.5v-3.6a1.8 1.8 0 013.6 0v3.6M3 20.5h18" /></g></svg>;
     case 'hold': return <svg {...s}><g {...P}><circle cx="12" cy="12" r="7.5" /><circle cx="12" cy="12" r="2.6" /><path d="M12 2.5v2.4M12 19.1v2.4M2.5 12h2.4M19.1 12h2.4" /></g></svg>;
     case 'move': return <svg {...s}><g {...P}><path d="M4 18.5c3.2-6.8 7.8-10.2 15-10.6" /><path d="M14.6 4.2l4.6 3.7-3.8 4.6" /></g></svg>;

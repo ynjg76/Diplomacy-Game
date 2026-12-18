@@ -109,7 +109,7 @@
 .tstep .art svg { display: block; width: 100%; height: 100%; border: 1px solid var(--ink); }
 
 /* the four orders: a plate of four figures laid on a buff land field */
-.orders-field { background: color-mix(in srgb, var(--land) 38%, var(--paper)); border-top: 3px double var(--ink); border-bottom: 3px double var(--ink); }
+.orders-field { background-color: color-mix(in srgb, var(--land) 82%, var(--paper)); background-image: repeating-linear-gradient(135deg, rgba(106, 86, 28, 0.07) 0 1px, transparent 1px 7px); border-top: 3px double var(--ink); border-bottom: 3px double var(--ink); }
 .orders-field .section-head p { color: var(--ink); }
 .orders { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 1px solid var(--ink); outline: 1px solid var(--ink); outline-offset: 4px; background: var(--paper); }
 .order { padding: 1.7rem 1.7rem 1.6rem; display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 210px); gap: 1.5rem; align-items: center; background: var(--paper); }

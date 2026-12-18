@@ -408,10 +408,10 @@ export function Play() {
           <div className="helpcard" role="dialog" aria-label="Map key and shortcuts">
             <h4>On the map</h4>
             <div className="keygrid">
-              <svg width="16" height="16"><circle cx="8" cy="8" r="5" fill="none" stroke={INK} strokeWidth="1.6" /></svg><span>Holding (a city that counts for supply)</span>
+              <svg width="16" height="16"><circle cx="8" cy="8" r="5.5" fill="#fff" stroke={INK} strokeWidth="1.6" /><circle cx="8" cy="8" r="1.6" fill={INK} /></svg><span>Holding (a city that counts for supply)</span>
               <Icon name="legion" size={16} /><span>Legion, moves on land</span>
               <Icon name="fleet" size={16} /><span>Fleet, moves at sea and along coasts</span>
-              <svg width="16" height="16"><path d="M5 14V6l3-2 3 2v8z" fill="#c9ced3" stroke={INK} /></svg><span>Free city garrison</span>
+              <svg width="16" height="16"><path d="M4.5 14V6.5h1.6V5h1.3v1.5h1.2V5h1.3v1.5h1.6V14z" fill="#c9ced3" stroke={INK} /></svg><span>Free city garrison</span>
             </div>
             <h4>Shortcuts</h4>
             <div className="keygrid">
