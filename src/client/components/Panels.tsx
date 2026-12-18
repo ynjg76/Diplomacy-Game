@@ -79,7 +79,7 @@ export function OrdersTab({ my, units, orders, selected, world, onSelect, onHold
         </div>
       )}
       <h3 className="op-sub">Muster {world.daysToMuster === 0 ? 'is at today’s tick' : `in ${world.daysToMuster} day${world.daysToMuster === 1 ? '' : 's'}`}</h3>
-      <p style={{ fontSize: '0.9rem', margin: '0.2rem 0 0.6rem' }}>
+      <p className="muster-text">
         {balance > 0 ? `You hold ${n.holdings} holdings and have ${n.units} units: you can raise ${balance} at free home holdings.`
           : balance < 0 ? `You hold ${n.holdings} holdings but have ${n.units} units: ${-balance} will be disbanded, farthest from home first.`
           : 'Your holdings and units are in balance.'}
@@ -124,8 +124,8 @@ export function NationsTab({ myId, onMessage, onLocate }: { myId: number; onMess
     <div>
       <h3>Coalition</h3>
       {mine ? (
-        <div className="card" style={{ padding: '0.7rem' }}>
-          <b style={{ fontFamily: 'var(--serif)' }}>{mine.name}</b>
+        <div className="card coalition-card" style={{ padding: '0.7rem' }}>
+          <b>{mine.name}</b>
           <div className="muted" style={{ fontSize: '0.85rem' }}>{mine.members.map((id) => world.nations.find((n) => n.id === id)?.name).join(', ')}</div>
           <button className="btn small ghost" style={{ marginTop: '0.5rem' }} onClick={() => run('leaveCoalition', {}, 'You left the coalition. Everyone saw.')}>Leave publicly</button>
         </div>
@@ -139,7 +139,7 @@ export function NationsTab({ myId, onMessage, onLocate }: { myId: number; onMess
         <div key={i.id} className="nationrow"><span className="grow">Invitation to <b>{i.name}</b></span><button className="btn small primary" onClick={() => run('joinCoalition', { id: i.id }, `You joined ${i.name}.`)}>Join</button></div>
       ))}
       <hr className="rule" />
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
+      <div className="nations-head">
         <h3>Nations of Veyra</h3>
         <input placeholder="Search" value={filter} onChange={(e) => setFilter(e.target.value)} style={{ width: 120, padding: '0.3rem 0.5rem' }} aria-label="Search nations" />
       </div>
@@ -190,7 +190,7 @@ export function HistoryTab({ myId, replay, onReplay }: { myId: number; replay: D
               <>
                 <ul>{r.headlines.map((h, i) => <li key={i}>{h}</li>)}</ul>
                 {mine.length > 0 && <>
-                  <div className="eyebrow" style={{ padding: '0 0.6rem' }}>Your orders</div>
+                  <div className="dc-label">Your orders</div>
                   <ul>{mine.map((x, i) => <li key={i} className={x.success ? 'result-ok' : 'result-bad'}>{x.text}{x.success ? '' : <span className="why"> ({x.why ?? x.note ?? 'failed'})</span>}</li>)}</ul>
                 </>}
                 {lost.length > 0 && <ul>{lost.map((d, i) => <li key={i} className="result-bad">Your {d.unit.type} in {map.regions[d.unit.region].name} was driven out{d.to !== null ? ` to ${map.regions[d.to].name}` : ' and disbanded'}.</li>)}</ul>}
@@ -215,14 +215,14 @@ export function RegionTab({ region }: { region: number | null }) {
     <div>
       <h2 className="region-name">{r.name}</h2>
       <p className="region-meta">{r.type === 'sea' ? r.continent : `${r.continent}${r.culture ? `, ${cultureById(r.culture).name} lands` : ''}`}</p>
-      <p style={{ fontFamily: 'var(--serif)', fontStyle: 'italic' }}>{r.lore}</p>
-      <table style={{ width: '100%', fontSize: '0.9rem', borderCollapse: 'collapse' }}>
+      <p className="region-lore">{r.lore}</p>
+      <table className="region-table">
         <tbody>
           <tr><td className="muted">Terrain</td><td>{r.type === 'sea' ? (r.terrain === 'deep' ? 'Open sea' : 'Coastal waters') : cap(r.terrain)}{r.coastal ? ', coastal' : ''}</td></tr>
           <tr><td className="muted">Holding</td><td>{r.holding ? 'Yes, it feeds one unit' : 'No'}</td></tr>
           {r.type === 'land' && <tr><td className="muted">Owner</td><td>{owner ? <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Flag flag={owner.flag} width={20} />{owner.name}</span> : r.holding ? 'Free city' : 'Nobody'}</td></tr>}
           <tr><td className="muted">Unit</td><td>{unit ? (unit.nation === 0 ? 'Free-city garrison (strength 1)' : `${cap(unit.type)} of ${un?.name}`) : 'None'}</td></tr>
-          <tr><td className="muted" style={{ verticalAlign: 'top' }}>Borders</td><td>{r.adj.map((a) => map.regions[a].name).join(', ')}</td></tr>
+          <tr><td className="muted">Borders</td><td>{r.adj.map((a) => map.regions[a].name).join(', ')}</td></tr>
         </tbody>
       </table>
     </div>

@@ -66,13 +66,13 @@ export function Chat({ myId, openDm, onOpened }: { myId: number; openDm: number 
         ))}
       </div>
       <div className="msgs" ref={box}>
-        {msgs.length === 0 && <p className="muted" style={{ fontStyle: 'italic', fontFamily: 'var(--serif)' }}>{current.startsWith('dm:') ? 'Start a private conversation. Only the two of you can read it.' : 'No messages yet.'}</p>}
+        {msgs.length === 0 && <p className="chat-empty">{current.startsWith('dm:') ? 'Start a private conversation. Only the two of you can read it.' : 'No messages yet.'}</p>}
         {msgs.map((m) => {
           if (m.from === 0) return <div key={m.id} className="msg sys">{m.body}</div>;
           const n = nation(m.from);
           return (
             <div key={m.id} className="msg">
-              <div className="who">{n && <Flag flag={n.flag} width={18} />}<span style={{ color: n?.color }}>{n?.name ?? 'Unknown'}</span>{m.from === myId && <small className="muted">(you)</small>}
+              <div className="who">{n && <Flag flag={n.flag} width={18} />}<span style={{ color: n ? `color-mix(in srgb, ${n.color} 62%, var(--ink))` : undefined }}>{n?.name ?? 'Unknown'}</span>{m.from === myId && <small className="muted">(you)</small>}
                 <time>{new Date(m.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></div>
               <div>{m.body}</div>
             </div>
