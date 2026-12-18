@@ -1,41 +1,78 @@
-/* ---------- forms pages ---------- */
+/* ---------- forms pages: sign-up and founding a nation ---------- */
 .page { max-width: 1120px; margin: 0 auto; padding: 2rem clamp(1.2rem, 4vw, 2.5rem) 5rem; }
-.authwrap { display: grid; place-items: center; min-height: calc(100vh - 70px); padding: 2rem 1rem; background: radial-gradient(60% 50% at 50% 40%, var(--sea-wash), transparent 70%); }
-.authcard { width: min(440px, 100%); padding: 1.8rem 2rem 1.6rem; }
-.authcard h2 { margin-top: 0.4rem; }
-.tabs { display: flex; gap: 0.2rem; border-bottom: 1px solid var(--rule); margin-bottom: 1.2rem; }
-.tabs button { appearance: none; background: none; border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 0.6rem 0.9rem; font: 600 0.92rem var(--sans); color: var(--ink-3); cursor: pointer; transition: color 0.15s; }
-.tabs button:hover { color: var(--ink); }
-.tabs button.on { color: var(--ink); border-bottom-color: var(--ink); }
 
-/* founding */
-.found { display: grid; grid-template-columns: 440px 1fr; height: calc(100vh - 66px); }
-.found .side { overflow: auto; padding: 1.6rem 1.8rem 2.4rem; border-right: 1px solid var(--rule); background: var(--paper); }
-.found .side h1, .found .side h2 { margin-top: 0.3rem; }
-.found .stage { position: relative; background: radial-gradient(circle at 50% 45%, #ffffff, var(--paper-3) 75%); }
-.cultures { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
-.culture { text-align: left; border: 1px solid var(--rule); background: var(--paper); padding: 0.75rem 0.85rem; cursor: pointer; border-radius: var(--r-md); font: inherit; line-height: 1.35; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
-.culture:hover { border-color: var(--ink-3); }
-.culture.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); background: var(--paper-2); }
-.culture b { font-family: var(--serif); font-weight: 600; display: block; margin-bottom: 0.15rem; }
-.culture small { color: var(--ink-3); font-size: 0.8rem; }
-.swatches { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; }
-.swatch { width: 28px; height: 28px; border-radius: 50%; border: 2px solid var(--paper); box-shadow: 0 0 0 1px var(--rule-2); cursor: pointer; padding: 0; transition: transform 0.15s var(--ease-out); }
-.swatch:hover { transform: scale(1.08); }
-.swatch.on { box-shadow: 0 0 0 2px var(--ink); }
-.spots { display: flex; flex-direction: column; gap: 0.5rem; }
-.spot { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; border: 1px solid var(--rule); padding: 0.65rem 0.85rem; background: var(--paper); cursor: pointer; font: inherit; text-align: left; border-radius: var(--r-md); line-height: 1.35; transition: border-color 0.15s, box-shadow 0.15s; }
-.spot:hover { border-color: var(--ink-3); }
-.spot.on { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); background: var(--paper-2); }
-.step { display: flex; align-items: baseline; gap: 0.6rem; margin: 2rem 0 0.8rem; }
-.step h3 { margin: 0; }
-.step .n { font: italic 500 1.1rem/1 var(--serif); color: var(--brass-2); }
+/* the sign-in sheet lies on a chart table: a faint graticule, nothing more */
+.authwrap {
+  display: grid; place-items: center; min-height: calc(100vh - 70px); padding: 2rem 1rem;
+  background-color: var(--paper-2);
+  background-image: linear-gradient(var(--paper-3) 1px, transparent 1px), linear-gradient(90deg, var(--paper-3) 1px, transparent 1px);
+  background-size: 96px 96px; background-position: center center;
+  border-top: 1px solid var(--rule);
+}
+.authcard { width: min(440px, 100%); padding: 1.6rem 2rem 1.6rem; }
+.card.deckle.authcard { box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 4px var(--ink), var(--lift); }
+.authcard h2 { font-family: var(--sans); font-size: 1.65rem; font-weight: 700; font-stretch: 96%; letter-spacing: -0.01em; margin: 0.2rem 0 0.4rem; }
+.authcard label { font-size: 0.8rem; }
+.authcard .rule { margin: 1.3rem 0; }
+
+/* index tabs, the same as the rails in the game */
+.tabs { display: flex; gap: 3px; border-bottom: 1px solid var(--ink); margin: 0 0 1.3rem; align-items: flex-end; }
+.tabs button {
+  appearance: none; height: 32px; margin-bottom: -1px; padding: 0 0.95rem;
+  background: var(--paper-2); border: 1px solid var(--rule-2); border-bottom-color: var(--ink); border-radius: var(--r-sm) var(--r-sm) 0 0;
+  font: 650 0.68rem/1 var(--sans); font-stretch: 112%; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--ink-2); cursor: pointer; transition: color 0.15s, background 0.15s, border-color 0.15s, height 0.15s;
+}
+.tabs button:hover { color: var(--ink); background: var(--paper); border-color: var(--ink-3); border-bottom-color: var(--ink); }
+.tabs button.on { height: 36px; color: var(--ink); background: var(--paper); border-color: var(--ink); border-bottom-color: var(--paper); }
+.tabs button:focus-visible { outline-offset: -3px; }
+
+/* ---------- founding ---------- */
+.found { display: grid; grid-template-columns: 440px 1fr; height: calc(100vh - 66px); border-top: 1px solid var(--ink); }
+.found .side { overflow: auto; padding: 1.7rem 1.8rem 2.4rem; border-right: 1px solid var(--ink); background: var(--paper); }
+.found .side h1, .found .side h2 { margin-top: 0.2rem; }
+.found .side > h2 { font-family: var(--sans); font-size: 1.9rem; font-weight: 700; font-stretch: 94%; line-height: 1.12; letter-spacing: -0.015em; margin-bottom: 0.2rem; }
+.found .side label { font-size: 0.8rem; }
+.found .stage { position: relative; background: var(--paper-2); }
+
+/* each step is a numbered section with a ruled head */
+.step { display: flex; align-items: center; gap: 0.65rem; margin: 2rem 0 0.85rem; }
+.step::after { content: ''; flex: 1; height: 1px; background: var(--ink); }
+.step h3 { margin: 0; font: 650 0.74rem/1 var(--sans); font-stretch: 114%; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink); }
+.step .n { display: inline-grid; place-items: center; min-width: 26px; height: 22px; padding: 0 4px; border: 1px solid var(--ink); font: 700 0.7rem/1 var(--sans); font-stretch: 100%; letter-spacing: 0.04em; text-transform: uppercase; color: var(--ink); }
+
+.cultures { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.culture { text-align: left; border: 1px solid var(--rule-2); background: var(--paper); padding: 0.7rem 0.8rem 0.75rem; cursor: pointer; border-radius: 0; font: inherit; line-height: 1.35; transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
+.culture:hover { border-color: var(--ink); }
+.culture.on { border-color: var(--magenta); box-shadow: inset 0 0 0 1px var(--magenta); background: var(--paper); }
+.culture b { font: 700 0.95rem var(--sans); display: block; margin-bottom: 0.15rem; }
+.culture.on b { color: var(--magenta-2); }
+.culture small { color: var(--ink-3); font-size: 0.78rem; font-stretch: 94%; }
+
+/* colour chips, square like a printer's proof */
+.swatches { display: flex; flex-wrap: wrap; gap: 0.4rem; align-items: center; }
+.swatch { width: 28px; height: 28px; border-radius: 0; border: 1px solid rgba(26, 28, 30, 0.35); cursor: pointer; padding: 0; transition: outline-color 0.15s, transform 0.15s var(--ease-out); outline: 2px solid transparent; outline-offset: 2px; }
+.swatch:hover { border-color: var(--ink); }
+.swatch.on { border-color: var(--ink); outline-color: var(--magenta); }
+.swatches input[type='color'] { border-radius: 0; border-color: var(--rule-2); cursor: pointer; }
+
+.spots { display: flex; flex-direction: column; gap: 0.4rem; }
+.spot { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; border: 1px solid var(--rule-2); padding: 0.6rem 0.8rem; background: var(--paper); cursor: pointer; font: inherit; text-align: left; border-radius: 0; line-height: 1.35; transition: border-color 0.15s, box-shadow 0.15s; }
+.spot:hover { border-color: var(--ink); }
+.spot.on { border-color: var(--magenta); box-shadow: inset 0 0 0 1px var(--magenta); background: var(--paper); }
+.spot b { font: 700 0.95rem var(--sans); }
+.spot.on b { color: var(--magenta-2); }
+.spot small { font-stretch: 94%; }
 .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0.7rem; }
+
 @media (max-width: 900px) {
   .found { grid-template-columns: 1fr; height: auto; }
-  .found .stage { height: 55vh; order: -1; }
+  .found .stage { height: 55vh; order: -1; border-bottom: 1px solid var(--ink); }
+  .found .side { border-right: 0; }
 }
 @media (max-width: 640px) {
   .found .side { padding: 1.3rem 1.2rem 2rem; }
+  .found .side > h2 { font-size: 1.6rem; }
   .cultures { grid-template-columns: 1fr; }
+  .authcard { padding: 1.4rem 1.3rem; }
 }

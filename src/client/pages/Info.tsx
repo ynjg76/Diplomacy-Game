@@ -13,10 +13,12 @@ export function Chronicle() {
     <>
       <TopNav />
       <div className="page">
-        <h1 style={{ textAlign: 'center', margin: '0.6rem 0 0.2rem' }}>News of the World</h1>
-        <p className="muted" style={{ textAlign: 'center', fontFamily: 'var(--serif)', fontStyle: 'italic' }}>Printed after every tick. Day {world?.day ?? '…'} is being written now.</p>
-        <hr className="rule" />
-        <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: '2.5rem' }}>
+        <header className="gazette-head">
+          <h1>News of the World</h1>
+          <p>Printed after every tick. Day {world?.day ?? '…'} is being written now.</p>
+        </header>
+        <div className="double-rule" aria-hidden />
+        <div className="gazette-grid">
           <div>
             {days.length === 0 && <p className="muted">The presses are quiet: no day has resolved yet.</p>}
             {days.map((d) => (
@@ -26,16 +28,16 @@ export function Chronicle() {
               </article>
             ))}
           </div>
-          <aside>
+          <aside className="gazette-side">
             <div className="card deckle">
-              <div className="eyebrow">Largest realms</div>
+              <h3>Largest realms</h3>
               {top.map((n, i) => (
                 <div key={n.id} className="nationrow">
                   <span className="mono muted">{i + 1}</span><Flag flag={n.flag} width={26} />
                   <span className="grow"><b><a href={`#/nation/${n.id}`} style={{ color: 'inherit', textDecoration: 'none' }}>{n.name}</a></b><small>{n.holdings} holdings</small></span>
                 </div>
               ))}
-              <p className="muted" style={{ fontSize: '0.8rem' }}>Era rankings and titles arrive with the first 90-day era.</p>
+              <p className="muted fine">Era rankings and titles arrive with the first 90-day era.</p>
             </div>
           </aside>
         </div>
@@ -60,31 +62,31 @@ export function NationPage({ id }: { id: number }) {
   return (
     <>
       <TopNav />
-      <div className="page">
-        <div style={{ display: 'flex', gap: '1.6rem', alignItems: 'center', marginTop: '1rem' }}>
+      <div className="page nation-page">
+        <div className="nation-head">
           <Flag flag={n.flag} width={150} />
           <div>
-            <h1 style={{ fontSize: '3rem', margin: '0 0 0.3rem' }}>{n.name}</h1>
-            <p className="muted" style={{ margin: '0 0 0.4rem' }}>{c?.name} nation, founded day {n.foundedDay}{n.bot ? ', computer-run' : n.ownerName ? `, led by ${n.ownerName}` : ''}</p>
-            {n.motto && <p style={{ fontFamily: 'var(--serif)', fontStyle: 'italic', fontSize: '1.2rem', margin: 0 }}>“{n.motto}”</p>}
+            <h1>{n.name}</h1>
+            <p className="muted">{c?.name} nation, founded day {n.foundedDay}{n.bot ? ', computer-run' : n.ownerName ? `, led by ${n.ownerName}` : ''}</p>
+            {n.motto && <p className="motto">“{n.motto}”</p>}
             <p className="muted" style={{ margin: '0.4rem 0 0' }}>{n.status !== 'active' ? `This nation is ${n.status}.` : `${n.holdings} holdings · ${n.units} units${co ? ` · member of ${co.name}` : ''}`}</p>
           </div>
         </div>
-        <hr className="rule" />
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem' }}>
-          <div className="card">
-            <div className="eyebrow">Holdings over time</div>
+        <div className="double-rule" aria-hidden />
+        <div className="nation-grid">
+          <div className="card nation-panel">
+            <h3>Holdings over time</h3>
             {hist.length > 1 ? (
               <svg className="spark" viewBox="0 0 300 80" preserveAspectRatio="none">
                 <polyline points={pts} fill="none" stroke={n.color} strokeWidth="2.5" vectorEffect="non-scaling-stroke" />
-                <line x1="0" y1="76" x2="300" y2="76" stroke="#16202b" strokeWidth="1" vectorEffect="non-scaling-stroke" />
+                <line x1="0" y1="76" x2="300" y2="76" stroke="#1a1c1e" strokeWidth="1" vectorEffect="non-scaling-stroke" />
               </svg>
             ) : <p className="muted">Not enough days yet.</p>}
             <p className="muted" style={{ fontSize: '0.8rem', margin: 0 }}>Peak: {max} holdings</p>
           </div>
-          <div className="card">
-            <div className="eyebrow">Recent conquests and losses</div>
-            <ul style={{ paddingLeft: '1.1rem', fontFamily: 'var(--serif)' }}>
+          <div className="card nation-panel">
+            <h3>Recent conquests and losses</h3>
+            <ul>
               {d.events.slice().reverse().slice(0, 10).map((e: any, i: number) => (
                 <li key={i}>Day {e.day}: {e.to === n.id ? `took ${map.regions[e.region].name}${e.from ? ` from ${world?.nations.find((x) => x.id === e.from)?.name}` : ' (free city)'}` : `lost ${map.regions[e.region].name} to ${world?.nations.find((x) => x.id === e.to)?.name}`}</li>
               ))}
@@ -92,8 +94,12 @@ export function NationPage({ id }: { id: number }) {
             </ul>
           </div>
         </div>
-        <h3 style={{ marginTop: '1.5rem' }}>Lands</h3>
-        <p style={{ fontFamily: 'var(--serif)' }}>{d.regions.map((r: number) => map.regions[r].name + (map.regions[r].holding ? ' ★' : '')).join(' · ') || 'None'}</p>
+        <h3 className="lands-h">Lands</h3>
+        <p className="lands">
+          {d.regions.length === 0 ? 'None' : d.regions.map((r: number) => (
+            <span key={r}>{map.regions[r].name}{map.regions[r].holding && <Icon name="holding" size={14} />}</span>
+          ))}
+        </p>
       </div>
     </>
   );

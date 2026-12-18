@@ -256,6 +256,8 @@ export function ManualDrawer({ chapter, setChapter, onClose, onTour }: { chapter
   );
 }
 
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
+
 /** The standalone page: every chapter, with a contents list that follows you down. */
 export function ManualPage() {
   const [active, setActive] = useState('start');
@@ -276,16 +278,17 @@ export function ManualPage() {
       </header>
       <div className="manual-grid">
         <nav className="toc" aria-label="Chapters">
-          {CHAPTERS.map((c) => (
-            <button key={c.id} className={active === c.id ? 'on' : ''} onClick={() => jump(c.id)}>
-              <b>{c.title}</b><small>{c.summary}</small>
+          {CHAPTERS.map((c, i) => (
+            <button key={c.id} className={active === c.id ? 'on' : ''} onClick={() => jump(c.id)} aria-current={active === c.id ? 'true' : undefined}>
+              <span className="toc-n" aria-hidden>{ROMAN[i]}</span>
+              <span className="toc-t"><b>{c.title}</b><small>{c.summary}</small></span>
             </button>
           ))}
         </nav>
         <div className="chapters">
-          {CHAPTERS.map((c) => (
+          {CHAPTERS.map((c, i) => (
             <section key={c.id} id={'m-' + c.id} className="chapter">
-              <h2>{c.title}</h2>
+              <h2><span className="ch-n" aria-hidden>{ROMAN[i]}.</span>{c.title}</h2>
               {c.body({ inGame: false })}
             </section>
           ))}

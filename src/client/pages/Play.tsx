@@ -296,7 +296,7 @@ export function Play() {
         <button className={`ready ${my.ready ? 'on' : ''} ${tour === 3 ? 'beacon' : ''}`} onClick={toggleReady} title="Space">
           <span className="seal">{my.ready && <Icon name="seal" size={14} />}</span>{my.ready ? 'Orders sealed' : missing ? `${missing} without orders` : 'Seal my orders'}
         </button>
-        <button className="btn small ghost" style={{ width: 36, height: 36, padding: 0, borderRadius: '50%' }} onClick={() => setMenu(!menu)} aria-label="Settings"><Icon name="gear" /></button>
+        <button className="btn small ghost iconbtn" onClick={() => setMenu(!menu)} aria-label="Settings"><Icon name="gear" /></button>
         {menu && (
           <div className="menu"><div className="card">
             <div className="eyebrow">Signed in as {me?.username}{me?.isAdmin ? ' · admin' : ''}</div>
@@ -394,6 +394,7 @@ export function Play() {
               <b>{title}</b>
               <p>{text}</p>
               <div className="tc-actions">
+                <span className="tc-steps" aria-hidden>{steps.map((_, i) => <i key={i} className={i <= tour ? 'on' : ''} />)}</span>
                 {tour > 0 && <button className="btn small ghost" onClick={() => setTour(tour - 1)}>Back</button>}
                 {tour < steps.length - 1
                   ? <button className="btn small primary" onClick={() => { const t = tour + 1; setTour(t); if (t === 1 && n.home[0] !== undefined) g.current?.flyTo(n.home[0], 2.2); }}>Next</button>
@@ -472,7 +473,7 @@ export function Play() {
       <aside className={`rail right ${rightOpen ? '' : 'closed'}`}>
         <div className="railtabs">
           <button className="collapse" onClick={() => setRightOpen(!rightOpen)} aria-label={rightOpen ? 'Collapse chat' : 'Open chat'}><Icon name={rightOpen ? 'chev-right' : 'chat'} size={16} /></button>
-          <button className="on"><Icon name="chat" size={14} />Diplomacy{my.unread > 0 && <span className="pill" style={{ marginLeft: 4, color: 'var(--oxblood)' }}>{my.unread}</span>}</button>
+          <button className="on"><Icon name="chat" size={14} />Diplomacy{my.unread > 0 && <span className="pill unread">{my.unread}</span>}</button>
         </div>
         <div className="railbody"><Chat myId={n.id} openDm={openDm} onOpened={() => setOpenDm(null)} /></div>
       </aside>
